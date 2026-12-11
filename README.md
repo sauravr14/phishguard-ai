@@ -44,13 +44,15 @@ GitHub: https://github.com/sauravr14/phishguard-ai
   ThreatFox (hash). No VirusTotal (needs a key). Provider failure/timeout
   returns `unavailable`, never `clean`.
 - **AI analysis, opt-in only** (`app/ai.py`): OpenRouter free models
-  (default `liquid/lfm-2.5-2.6b:free`, with free-model fallback chain on
-  402/429/404). The model receives only redacted/minimized excerpts +
-  rule findings; its JSON answer is schema-validated and every evidence
-  excerpt is verified verbatim against the source text. AI can only ADD
-  points (max +10, `AI-01`); it never overrides a rule finding, and any
-  failure degrades to rules-only. Key comes from the server environment
-  (`OPENROUTER_API_KEY`) — never in the repo, chat, or reports.
+  (default `nvidia/nemotron-3.5-lightning:free`, verified live 2026-12-11,
+  with a free-model fallback chain on 402/429/404 — the `:free` catalogue
+  rotates, so stale slugs are skipped automatically). The model receives
+  only redacted/minimized excerpts + rule findings; its JSON answer is
+  schema-validated and every evidence excerpt is verified verbatim against
+  the source text. AI can only ADD points (max +10, `AI-01`); it never
+  overrides a rule finding, and any failure degrades to rules-only. Key
+  comes from the server environment (`OPENROUTER_API_KEY`) — never in the
+  repo, chat, or reports.
 - **Rate limiting:** 30 scans per IP per 10 minutes (in-memory sliding
   window; `RATE_LIMIT_MAX_REQUESTS` / `RATE_LIMIT_WINDOW_SECONDS`).
 - **API:** `POST /api/v1/scans`, `GET /api/v1/scans/{id}`,

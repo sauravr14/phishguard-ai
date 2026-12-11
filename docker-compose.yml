@@ -12,7 +12,7 @@ services:
       MAX_UPLOAD_BYTES: "5242880"
       # Opt-in AI key comes from the server-side .env (never committed).
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
-      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-liquid/lfm-2.5-2.6b:free}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-nvidia/nemotron-3.5-lightning:free}
 
 volumes:
   phishguard-data:

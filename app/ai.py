@@ -31,13 +31,16 @@ import httpx
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 TIMEOUT = 25.0
 
-# First entry honours the env override; the rest are known-free fallbacks.
+# First entry honours the env override; the rest are free models verified
+# live against this key on 2026-12-11 (the :free catalogue rotates — older
+# slugs like llama-3.3-70b-instruct:free now 404 "unavailable for free").
 # A model that answers 402/429/404 is skipped and the next one is tried.
 MODEL_CHAIN = [
-    os.environ.get("OPENROUTER_MODEL") or "liquid/lfm-2.5-2.6b:free",
-    "meta-llama/llama-3.3-70b-instruct:free",
-    "google/gemma-3-27b-it:free",
-    "deepseek/deepseek-chat-v3-0324:free",
+    os.environ.get("OPENROUTER_MODEL") or "nvidia/nemotron-3.5-lightning:free",
+    "meta/muse-ember-1.1:free",
+    "recursive/flint-v1.1:free",
+    "liquid/lfm-3-1.7b:free",
+    "google/gemma-4-26b-a4b-it:free",
 ]
 
 AI_SCHEMA = {
@@ -147,8 +150,7 @@ def _call_model(api_key: str, model: str, system: str, user: str) -> dict:
                          "messages": [{"role": "system", "content": system},
                                       {"role": "user", "content": user}],
                          "temperature": 0.2,
-                         "max_tokens": 800,
-                         "response_format": {"type": "json_object"}})
+                         "max_tokens": 800})
     if r.status_code in (402, 429, 404):
         raise RuntimeError(f"model unavailable (HTTP {r.status_code})")
     if r.status_code != 200:
