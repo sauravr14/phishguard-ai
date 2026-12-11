@@ -150,7 +150,10 @@ def _call_model(api_key: str, model: str, system: str, user: str) -> dict:
                          "messages": [{"role": "system", "content": system},
                                       {"role": "user", "content": user}],
                          "temperature": 0.2,
-                         "max_tokens": 800})
+                         # Generous budget: the current :free models are
+                         # reasoning models that spend tokens thinking; 800
+                         # tokens ended mid-reasoning with content=null.
+                         "max_tokens": 4096})
     if r.status_code in (402, 429, 404):
         raise RuntimeError(f"model unavailable (HTTP {r.status_code})")
     if r.status_code != 200:
