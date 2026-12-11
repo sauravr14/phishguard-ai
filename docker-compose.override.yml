@@ -1,0 +1,7 @@
+services:
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: phishguard-tunnel
+    restart: unless-stopped
+    network_mode: "service:phishguard"
+    command: tunnel --no-autoupdate --url http://localhost:8000
