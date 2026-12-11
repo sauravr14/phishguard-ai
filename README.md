@@ -1,12 +1,48 @@
-# PhishGuard AI — v1.2 (real-world patterns + fast preliminary verdict)
+# PhishGuard AI — v1.2.0 (real-world patterns + fast preliminary verdict)
 
-Explainable email threat investigation platform. Paste an email body, raw
-source, or upload an EML file and get a verdict with evidence, coverage,
-and limitations — without visiting any link or executing any attachment.
+## 🔗 Live links
 
-**Status:** v1.2 built and tested 2026-12-11; deployed on GCP VPS (Docker
-Compose + Cloudflare quick tunnel). Public URL in `PUBLIC_URL.txt`.
-GitHub: https://github.com/sauravr14/phishguard-ai
+- **Try it now (live app): https://mechanism-openings-constraint-trademarks.trycloudflare.com** — backend on Saurav's GCP VPS, served through a Cloudflare tunnel. Paste an email body, raw source, or upload an EML file and get a verdict with evidence.
+- **Backend API (same host):** `https://mechanism-openings-constraint-trademarks.trycloudflare.com/healthz` — `{"status":"ok","rule_version":"1.2.0","ai_configured":true}`
+- **Vercel frontend:** not live yet — deployment is blocked by a Vercel team-scope 403 (`manrisky73-gmailcoms-projects`: "You must re-authenticate to this scope"). The Vercel-ready files are in `vercel/` (synced with the v1.2 frontend, API rewrites point at the GCP backend); redeploy once team access is re-authorised. The tunnel link above is the working public link meanwhile, but note it changes when the tunnel restarts — see `PUBLIC_URL.txt` for the current one.
+- **GitHub:** https://github.com/sauravr14/phishguard-ai
+
+## What it does
+
+PhishGuard AI is an explainable email threat investigation platform. Paste
+an email body, raw source, or upload an EML file and get a verdict
+(Low / Suspicious / High / Likely phishing, or Insufficient evidence)
+with the evidence behind it, coverage, and limitations — without visiting
+any link or executing any attachment. It combines deterministic checks
+(headers/auth, URLs/domains, attachments, social engineering), free
+threat-intel enrichment (URLhaus, ThreatFox, RDAP domain age), and
+opt-in AI analysis via free OpenRouter models that reads the mail like a
+human and explains its reasoning with exact quoted lines.
+
+**Status:** v1.2.0 built and tested 2026-12-11 (53 tests passed);
+deployed on GCP VPS (Docker Compose + Cloudflare quick tunnel).
+Public URL in `PUBLIC_URL.txt`.
+
+## How to run it
+
+```bash
+git clone https://github.com/sauravr14/phishguard-ai.git
+cd phishguard-ai
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+cp .env.example .env        # optional: add OPENROUTER_API_KEY for opt-in AI
+.venv/bin/python run.py     # http://127.0.0.1:8000
+```
+
+Or with Docker Compose (as deployed on the GCP VPS):
+
+```bash
+docker compose up -d --build
+```
+
+Scan a sample from `tests/fixtures/` (e.g. `phishing_credential.eml`
+should come back High risk; `legit_newsletter.eml` Low observed risk).
+Run the tests with `.venv/bin/python -m pytest tests/ -q`.
 
 ## What is new in v1.2
 
@@ -158,7 +194,8 @@ docker logs phishguard-tunnel    # current https://*.trycloudflare.com URL
 
 Server-side `.env` (never committed) holds `OPENROUTER_API_KEY` for the
 opt-in AI. The tunnel URL changes when the tunnel restarts — update
-`PUBLIC_URL.txt` after redeploy. Vercel is NOT used (blocked, team-scope).
+`PUBLIC_URL.txt` after redeploy. Vercel frontend: blocked, team-scope
+403 (see "Live links" above); `vercel/` holds the ready files.
 
 ## Layout
 
