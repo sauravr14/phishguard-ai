@@ -5,115 +5,449 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PhishGuard AI — Email Threat Investigation</title>
 <style>
-:root{--bg:#0f172a;--card:#1e293b;--text:#e2e8f0;--muted:#94a3b8;--accent:#38bdf8;--danger:#f87171;--warn:#fbbf24;--ok:#4ade80}
-*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--text);line-height:1.5}
-header,main{max-width:900px;margin:0 auto;padding:20px}
-h1{font-size:1.6rem;margin:.2em 0}h2{font-size:1.2rem}
-.card{background:var(--card);border-radius:12px;padding:18px;margin:14px 0}
-.muted{color:var(--muted);font-size:.92rem}
-.tabs{display:flex;gap:8px;margin:10px 0}
-.tabs button{background:#334155;color:var(--text);border:0;padding:8px 14px;border-radius:8px;cursor:pointer}
-.tabs button.active{background:var(--accent);color:#082f49;font-weight:600}
-textarea,input[type=text]{width:100%;background:#0f172a;color:var(--text);border:1px solid #475569;border-radius:8px;padding:10px;font-family:inherit}
-textarea{min-height:180px}label{display:block;margin:10px 0 4px;font-weight:600}
-button.primary{background:var(--accent);color:#082f49;border:0;padding:10px 20px;border-radius:8px;font-weight:700;cursor:pointer}
-.verdict{font-size:1.4rem;font-weight:800;padding:10px 14px;border-radius:10px;display:inline-block}
-.v-low{background:#14532d;color:var(--ok)}.v-susp{background:#78350f;color:var(--warn)}
-.v-high,.v-likely{background:#7f1d1d;color:var(--danger)}.v-insuf{background:#334155;color:var(--muted)}
-.finding{border-left:4px solid #475569;padding:8px 12px;margin:8px 0;background:#0f172a;border-radius:0 8px 8px 0}
-.finding.high,.finding.critical{border-color:var(--danger)}
-.finding.medium{border-color:var(--warn)}
-code{background:#0f172a;padding:2px 6px;border-radius:4px;word-break:break-all}
-.hidden{display:none}
+:root{
+  --bg:#0a1120; --bg2:#0d1526; --surface:#111c31; --surface2:#16233d;
+  --border:#223350; --border-soft:#1a2942;
+  --text:#e8eef8; --muted:#9db0cc; --faint:#6b7f9f;
+  --accent:#38bdf8; --accent-dim:#0e7490; --accent-ink:#062a3a;
+  --crit:#f87171; --crit-bg:#3a1414; --high:#fb923c; --high-bg:#3a2410;
+  --med:#facc15; --med-bg:#38310a; --low:#4ade80; --low-bg:#0f2e1c;
+  --info:#a5b4fc; --radius:14px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  background:radial-gradient(1200px 500px at 50% -10%,#12233f 0%,var(--bg) 55%);
+  color:var(--text);line-height:1.55;min-height:100vh}
 a{color:var(--accent)}
+.wrap{max-width:1020px;margin:0 auto;padding:0 18px 48px}
+header.top{display:flex;align-items:flex-start;gap:14px;padding:28px 0 8px;flex-wrap:wrap}
+.logo{width:52px;height:52px;flex:0 0 52px;border-radius:14px;
+  background:linear-gradient(135deg,#0ea5e9,#2563eb);
+  display:flex;align-items:center;justify-content:center;
+  box-shadow:0 6px 24px rgba(14,165,233,.35)}
+.logo svg{width:30px;height:30px}
+h1{font-size:1.55rem;margin:0;letter-spacing:-.02em}
+h1 span{color:var(--accent)}
+.sub{color:var(--muted);font-size:.95rem;margin:4px 0 0;max-width:640px}
+.health{margin-left:auto;display:flex;align-items:center;gap:8px;
+  background:var(--surface);border:1px solid var(--border);
+  padding:8px 12px;border-radius:999px;font-size:.85rem;color:var(--muted)}
+.health .dot{width:9px;height:9px;border-radius:50%;background:var(--low);
+  box-shadow:0 0 8px var(--low);animation:pulse 2s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.45}}
+.card{background:linear-gradient(180deg,var(--surface),var(--bg2));
+  border:1px solid var(--border);border-radius:var(--radius);
+  padding:20px;margin:16px 0;box-shadow:0 8px 30px rgba(0,0,0,.25)}
+.card h2{font-size:1.12rem;margin:0 0 6px;letter-spacing:-.01em}
+.card h3{font-size:1rem;margin:22px 0 10px;color:var(--text)}
+.card h4{font-size:.92rem;margin:16px 0 8px;color:var(--muted);
+  text-transform:uppercase;letter-spacing:.06em}
+.muted{color:var(--muted);font-size:.92rem}
+.small{font-size:.85rem}
+.tabs{display:flex;gap:8px;margin:4px 0 14px;flex-wrap:wrap}
+.tabs button{background:var(--surface2);color:var(--text);border:1px solid var(--border);
+  padding:8px 16px;border-radius:999px;cursor:pointer;font-size:.92rem;font-weight:600;
+  transition:all .15s}
+.tabs button:hover{border-color:var(--accent)}
+.tabs button.active{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+label{display:block;margin:12px 0 5px;font-weight:600;font-size:.92rem}
+input[type=text],textarea{width:100%;background:#0a1322;color:var(--text);
+  border:1px solid var(--border);border-radius:10px;padding:11px 12px;
+  font-family:inherit;font-size:.95rem;transition:border-color .15s}
+input[type=text]:focus,textarea:focus{outline:none;border-color:var(--accent);
+  box-shadow:0 0 0 3px rgba(56,189,248,.18)}
+textarea{min-height:170px;resize:vertical;line-height:1.5}
+input[type=file]{color:var(--muted)}
+.check{display:flex;gap:10px;align-items:flex-start;margin:12px 0;cursor:pointer;
+  font-size:.92rem;color:var(--muted)}
+.check input{margin-top:3px;accent-color:var(--accent);width:16px;height:16px;flex:0 0 16px}
+.check b{color:var(--text)}
+.btn{background:var(--accent);color:var(--accent-ink);border:0;padding:11px 22px;
+  border-radius:10px;font-weight:700;font-size:.95rem;cursor:pointer;
+  transition:transform .1s,box-shadow .15s;box-shadow:0 4px 18px rgba(56,189,248,.28)}
+.btn:hover{transform:translateY(-1px);box-shadow:0 6px 22px rgba(56,189,248,.4)}
+.btn:disabled{opacity:.55;cursor:wait;transform:none}
+.btn.ghost{background:transparent;color:var(--accent);border:1px solid var(--border);
+  box-shadow:none;font-weight:600;padding:8px 14px;font-size:.88rem}
+.btn.ghost:hover{border-color:var(--accent)}
+.btn.danger{background:transparent;color:var(--crit);border:1px solid #5b2323;
+  box-shadow:none;font-weight:600;padding:8px 14px;font-size:.88rem}
+.samples{display:flex;gap:8px;flex-wrap:wrap;margin:2px 0 6px}
+.samples button{background:var(--surface2);color:var(--muted);border:1px solid var(--border);
+  border-radius:999px;padding:6px 12px;font-size:.83rem;cursor:pointer}
+.samples button:hover{color:var(--text);border-color:var(--accent)}
+#status{color:var(--muted);font-size:.9rem;margin-left:10px}
+.hidden{display:none!important}
+/* progress */
+.progress{margin:14px 0 4px}
+.progress .bar{height:8px;background:var(--surface2);border-radius:999px;overflow:hidden}
+.progress .bar i{display:block;height:100%;width:0%;border-radius:999px;
+  background:linear-gradient(90deg,#0ea5e9,#22d3ee,#4ade80);
+  transition:width .6s ease}
+.progress .stage{font-size:.88rem;color:var(--muted);margin-top:8px;min-height:1.3em}
+.progress .stage::before{content:"▸ ";color:var(--accent)}
+/* verdict header */
+.verdict-head{display:flex;gap:22px;align-items:center;flex-wrap:wrap}
+.ring{width:132px;height:132px;flex:0 0 132px;position:relative}
+.ring svg{transform:rotate(-90deg)}
+.ring .val{position:absolute;inset:0;display:flex;flex-direction:column;
+  align-items:center;justify-content:center}
+.ring .val b{font-size:1.7rem;line-height:1}
+.ring .val span{font-size:.72rem;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
+.verdict-txt{flex:1;min-width:220px}
+.pill{display:inline-block;font-size:.95rem;font-weight:800;padding:7px 14px;border-radius:999px}
+.p-low{background:var(--low-bg);color:var(--low)}
+.p-susp{background:var(--med-bg);color:var(--med)}
+.p-high,.p-likely{background:var(--crit-bg);color:var(--crit)}
+.p-insuf{background:var(--surface2);color:var(--muted)}
+.meta{color:var(--muted);font-size:.9rem;margin-top:8px}
+.meta code{background:#0a1322;padding:2px 7px;border-radius:6px;color:var(--text);
+  font-size:.85rem;word-break:break-all}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+/* findings */
+.mod{margin-bottom:6px}
+.finding{background:var(--surface2);border:1px solid var(--border-soft);
+  border-left:4px solid var(--faint);padding:12px 14px;margin:9px 0;border-radius:10px;
+  animation:fadein .3s ease}
+@keyframes fadein{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.finding.high,.finding.critical{border-left-color:var(--crit)}
+.finding.medium{border-left-color:var(--med)}
+.finding.low{border-left-color:var(--low)}
+.finding .fh{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.finding .fh b{font-size:.95rem}
+.sev{font-size:.72rem;font-weight:800;text-transform:uppercase;letter-spacing:.05em;
+  padding:2px 8px;border-radius:999px}
+.sev.critical,.sev.high{background:var(--crit-bg);color:var(--crit)}
+.sev.medium{background:var(--med-bg);color:var(--med)}
+.sev.low{background:var(--low-bg);color:var(--low)}
+.pts{margin-left:auto;font-size:.85rem;font-weight:700;color:var(--accent)}
+.finding p{margin:6px 0 0;color:var(--muted);font-size:.92rem}
+.finding .ev{margin-top:8px;font-size:.85rem;color:var(--text);
+  background:#0a1322;border:1px solid var(--border-soft);border-radius:8px;
+  padding:8px 10px;word-break:break-word}
+.finding .ev .lbl{color:var(--faint);font-size:.75rem;text-transform:uppercase;letter-spacing:.06em}
+.mitre{display:inline-block;margin-top:8px;font-size:.75rem;color:var(--info);
+  background:rgba(165,180,252,.1);padding:2px 8px;border-radius:999px}
+/* IOC chips */
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{display:inline-flex;align-items:center;gap:8px;background:#0a1322;
+  border:1px solid var(--border);border-radius:999px;padding:6px 8px 6px 12px;
+  font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.82rem;max-width:100%}
+.chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:300px}
+.chip button{background:var(--surface2);color:var(--muted);border:1px solid var(--border);
+  border-radius:999px;padding:2px 9px;font-size:.75rem;cursor:pointer}
+.chip button:hover{color:var(--accent);border-color:var(--accent)}
+/* tables / lists */
+table{width:100%;border-collapse:collapse;font-size:.9rem}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--border-soft);vertical-align:top}
+th{color:var(--muted);font-size:.8rem;text-transform:uppercase;letter-spacing:.05em}
+td code{word-break:break-all}
+code{background:#0a1322;padding:2px 6px;border-radius:5px;font-size:.85rem}
+ul.clean{margin:6px 0;padding-left:20px;color:var(--muted)}
+ul.clean li{margin:4px 0}
+ul.clean li b{color:var(--text)}
+/* AI section */
+.ai-box{border:1px solid #2b3a5e;background:linear-gradient(180deg,#131f3a,#0f1830);
+  border-radius:12px;padding:16px}
+.ai-box .tag{display:inline-block;font-size:.72rem;font-weight:800;letter-spacing:.06em;
+  text-transform:uppercase;color:#c4b5fd;background:rgba(196,181,253,.12);
+  padding:3px 10px;border-radius:999px;margin-bottom:8px}
+.confbar{height:8px;background:var(--surface2);border-radius:999px;overflow:hidden;margin:8px 0}
+.confbar i{display:block;height:100%;background:linear-gradient(90deg,#8b5cf6,#38bdf8)}
+/* history */
+.hist-item{display:flex;gap:10px;align-items:center;padding:10px 12px;
+  border:1px solid var(--border-soft);border-radius:10px;margin:8px 0;cursor:pointer;
+  background:var(--surface2);transition:border-color .15s}
+.hist-item:hover{border-color:var(--accent)}
+.hist-item .v{flex:1;min-width:0}
+.hist-item .v b{font-size:.92rem;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hist-item .v span{font-size:.82rem;color:var(--muted)}
+.empty{color:var(--faint);font-size:.9rem}
+footer{color:var(--faint);font-size:.83rem;text-align:center;margin-top:26px}
+@media (max-width:640px){
+  .verdict-head{flex-direction:column;align-items:flex-start;gap:14px}
+  .ring{width:112px;height:112px;flex-basis:112px}
+  .card{padding:16px}
+  h1{font-size:1.35rem}
+  .health{margin-left:0}
+  .chip span{max-width:180px}
+}
 </style>
 </head>
 <body>
-<header>
-<h1>🛡️ PhishGuard AI</h1>
-<p class="muted">Explainable email threat investigation. Paste an email, raw source, or upload an EML file.
-Deterministic checks only — <strong>AI is off</strong> in this MVP. We never visit links in your email and never run attachments.
-Reports are private (random ID) and expire after 24 hours.</p>
+<div class="wrap">
+<header class="top">
+  <div class="logo" aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linejoin="round">
+      <path d="M12 2l8 3.5v5.2c0 5-3.4 9.4-8 10.8-4.6-1.4-8-5.8-8-10.8V5.5L12 2z"/>
+      <path d="M8.5 12l2.4 2.4L15.7 9.5" stroke-linecap="round"/>
+    </svg>
+  </div>
+  <div>
+    <h1>PhishGuard <span>AI</span></h1>
+    <p class="sub">Explainable email threat investigation for SOC triage. Deterministic rules first,
+    optional AI second. We never visit links in your email and never run attachments.
+    Reports are private (random ID) and expire after 24 hours.</p>
+  </div>
+  <div class="health"><span class="dot"></span><span id="health">Checking service…</span></div>
 </header>
+
 <main>
 <section class="card">
-<div class="tabs" role="tablist">
-<button id="tab-body" class="active" onclick="showTab('body')">Paste body</button>
-<button id="tab-raw" onclick="showTab('raw')">Raw source</button>
-<button id="tab-eml" onclick="showTab('eml')">Upload EML</button>
-</div>
-<div id="pane-body">
-<label for="subject">Subject (optional)</label><input type="text" id="subject" placeholder="e.g. Urgent: verify your account">
-<label for="sender">Sender (optional)</label><input type="text" id="sender" placeholder="e.g. support@example.com">
-<label for="body">Email body</label><textarea id="body" placeholder="Paste the email text here…"></textarea>
-</div>
-<div id="pane-raw" class="hidden">
-<label for="raw">Raw email source (headers + body)</label><textarea id="raw" placeholder="Paste the full raw source here…"></textarea>
-</div>
-<div id="pane-eml" class="hidden">
-<label for="emlfile">EML file (max 5 MB)</label><input type="file" id="emlfile" accept=".eml,.txt,message/rfc822">
-</div>
-<label><input type="checkbox" id="consent"> Check URL/attachment reputation with free providers (URLhaus, ThreatFox). Off by default; a provider failure shows as "unavailable", never "clean".</label>
-<p><button class="primary" onclick="scan()">Scan email</button> <span id="status" class="muted"></span></p>
+  <h2>Scan an email</h2>
+  <div class="tabs" role="tablist">
+    <button id="tab-body" class="active" onclick="showTab('body')">Paste body</button>
+    <button id="tab-raw" onclick="showTab('raw')">Raw source</button>
+    <button id="tab-eml" onclick="showTab('eml')">Upload EML</button>
+  </div>
+  <div class="samples">
+    <span class="small muted">Try a sample:</span>
+    <button onclick="loadSample('phish')">Phishing · credential theft</button>
+    <button onclick="loadSample('legit')">Legit · newsletter</button>
+    <button onclick="loadSample('invoice')">Scam · fake invoice</button>
+  </div>
+  <div id="pane-body">
+    <label for="subject">Subject <span class="muted">(optional)</span></label>
+    <input type="text" id="subject" placeholder="e.g. Urgent: verify your account" autocomplete="off">
+    <label for="sender">Sender <span class="muted">(optional)</span></label>
+    <input type="text" id="sender" placeholder="e.g. support@example.com" autocomplete="off">
+    <label for="body">Email body</label>
+    <textarea id="body" placeholder="Paste the email text here…"></textarea>
+  </div>
+  <div id="pane-raw" class="hidden">
+    <label for="raw">Raw email source (headers + body)</label>
+    <textarea id="raw" placeholder="Paste the full raw source here…"></textarea>
+  </div>
+  <div id="pane-eml" class="hidden">
+    <label for="emlfile">EML file (max 5 MB)</label>
+    <input type="file" id="emlfile" accept=".eml,.txt,message/rfc822">
+    <p class="muted small">The file is parsed on the server; raw content is never stored — only the report is kept.</p>
+  </div>
+  <label class="check"><input type="checkbox" id="consent">
+    <span><b>Reputation &amp; domain-age checks</b> — look up URLs with URLhaus/ThreatFox and check
+    sender/link domain registration age via RDAP. Off by default; a provider failure shows as
+    “unavailable”, never “clean”.</span></label>
+  <label class="check"><input type="checkbox" id="consent-ai">
+    <span><b>AI analysis (OpenRouter, free model)</b> — send redacted excerpts (subject, sender domain,
+    rule findings, short body slice) to a free AI model for a second opinion. Off by default.
+    AI can only add points; it never overrides a rule finding.</span></label>
+  <p><button class="btn" id="scanbtn" onclick="scan()">Scan email</button><span id="status"></span></p>
+  <div id="progress" class="progress hidden">
+    <div class="bar"><i id="barfill"></i></div>
+    <div class="stage" id="stage">Starting scan…</div>
+  </div>
 </section>
-<section id="result" class="card hidden"></section>
+
+<section id="result" class="card hidden" aria-live="polite"></section>
+
 <section class="card">
-<h2>What this checks</h2>
-<ul>
-<li><strong>Headers &amp; auth:</strong> From / Reply-To / Return-Path mismatches, reported SPF/DKIM/DMARC — never claimed as verified when it can't be.</li>
-<li><strong>URLs &amp; domains:</strong> misleading link text, shorteners, suspicious TLDs, IP-literal and punycode domains.</li>
-<li><strong>Attachments:</strong> SHA-256, risky types, extension/content mismatch, double extensions.</li>
-<li><strong>Social engineering:</strong> urgency, credential/OTP requests, payment diversion, impersonation, invoice/job/BEC patterns.</li>
-<li><strong>Scoring:</strong> auth 20 · malicious URL 25 · impersonation 15 · social engineering 15 · attachment 15 · domain 10 (spec §8).</li>
-</ul>
-<p class="muted">Not in this MVP: Gmail extension, AI analysis, accounts, Telegram, VirusTotal (needs a key). A low score never guarantees safety.</p>
+  <h2>Scan history <span class="muted small">— this browser only</span></h2>
+  <div id="history"><p class="empty">No scans yet in this browser.</p></div>
+  <p><button class="btn ghost" onclick="clearHistory()">Clear history</button></p>
+</section>
+
+<section class="card">
+  <h2>What this checks</h2>
+  <ul class="clean">
+    <li><b>Headers &amp; auth:</b> From / Reply-To / Return-Path mismatches, reported SPF/DKIM/DMARC — never claimed as verified when it can't be.</li>
+    <li><b>URLs &amp; domains:</b> misleading link text, shorteners, suspicious TLDs, IP-literal and punycode domains, typosquat / lookalike brands, homoglyphs.</li>
+    <li><b>Domain age (RDAP, opt-in):</b> domains registered &lt;30 days are a strong signal, &lt;90 days moderate.</li>
+    <li><b>Attachments:</b> SHA-256, risky types, extension/content mismatch, double extensions.</li>
+    <li><b>Social engineering:</b> urgency, credential/OTP requests, payment diversion, impersonation, invoice/job/BEC patterns.</li>
+    <li><b>AI second opinion (opt-in):</b> a free model reviews redacted excerpts; its evidence is verified against the source text.</li>
+    <li><b>Scoring:</b> auth 20 · malicious URL 25 · impersonation 15 · social engineering 25 · attachment 15 · domain 15 · AI 10. Thresholds: Suspicious 20 · High 40 · Likely phishing 65.</li>
+  </ul>
+  <p class="muted small">Not in this build: Gmail extension, accounts, Telegram, VirusTotal (needs a key). A low score never guarantees safety.</p>
 </section>
 </main>
+<footer>PhishGuard AI · rules v<span id="rulever">—</span> · Reports expire after 24 hours · Do not forward live links from scanned mail</footer>
+</div>
+
 <script>
 let tab='body';
-function showTab(t){tab=t;for(const x of ['body','raw','eml']){document.getElementById('tab-'+x).classList.toggle('active',x===t);document.getElementById('pane-'+x).classList.toggle('hidden',x!==t);}}
-function esc(s){return String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+const $=id=>document.getElementById(id);
+function esc(s){return String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function showTab(t){tab=t;for(const x of ['body','raw','eml']){$('tab-'+x).classList.toggle('active',x===t);$('pane-'+x).classList.toggle('hidden',x!==t);}}
+
+const SAMPLES={
+  phish:{subject:'URGENT: Your Microsoft account will be closed within 24 hours',
+    sender:'support@micros0ft-secure.xyz',
+    body:'Dear user,\n\nURGENT: Your Microsoft account will be suspended within 24 hours. Act immediately!\n\nClick here to verify your password and sign in to confirm your credentials: https://bit.ly/verify-now\n\nPlease enter your password and OTP to verify your account, otherwise it will be locked.\n\nMicrosoft Security Team'},
+  legit:{subject:'Your weekly tech digest - December 2026',
+    sender:'newsletter@example-news.com',
+    body:'Hello,\n\nHere is your weekly digest of technology news. This week we cover open-source releases, cloud security updates, and a guide to KQL queries.\n\nRead more on our website: https://example-news.com/digest/december-2026\n\nThanks,\nThe Digest Team'},
+  invoice:{subject:'Overdue invoice - update payment details immediately',
+    sender:'billing@invoices-pay.top',
+    body:'Hello,\n\nYour invoice is overdue. Please update your bank details and make the payment immediately via wire transfer to the new account. The invoice is attached. Act now, this is urgent.\n\nRegards,\nAccounts Team'}
+};
+function loadSample(k){const s=SAMPLES[k];if(!s)return;showTab('body');
+  $('subject').value=s.subject;$('sender').value=s.sender;$('body').value=s.body;
+  $('body').focus();$('status').textContent='Sample loaded — press Scan email.';}
+
+async function copyText(t,btn){try{await navigator.clipboard.writeText(t);}catch(e){
+  const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);
+  ta.select();try{document.execCommand('copy');}catch(_){}ta.remove();}
+  if(btn){const o=btn.textContent;btn.textContent='Copied ✓';setTimeout(()=>btn.textContent=o,1400);}}
+
+/* ---- scan progress (staged animation while the request is in flight) ---- */
+const STAGES=['Parsing email and headers…','Checking URLs and domains…','Running rule engine…',
+  'Checking domain age and lookalikes…','Reviewing social-engineering signals…','Compiling report…'];
+let progTimer=null;
+function startProgress(aiOn){const p=$('progress');p.classList.remove('hidden');
+  const stages=aiOn?[...STAGES.slice(0,4),'Asking the AI model for a second opinion…',...STAGES.slice(4)]:STAGES;
+  let i=0;$('barfill').style.width='6%';$('stage').textContent=stages[0];
+  progTimer=setInterval(()=>{i=Math.min(i+1,stages.length-1);
+    $('stage').textContent=stages[i];
+    $('barfill').style.width=Math.round(((i+1)/stages.length)*88)+'%';},750);}
+function stopProgress(){$('barfill').style.width='100%';if(progTimer)clearInterval(progTimer);
+  setTimeout(()=>$('progress').classList.add('hidden'),450);}
+
 async function scan(){
-  const st=document.getElementById('status');st.textContent='Scanning…';
-  const consent=document.getElementById('consent').checked;
+  const st=$('status');const btn=$('scanbtn');btn.disabled=true;st.textContent='';
+  const consent=$('consent').checked, aiOn=$('consent-ai').checked;
+  startProgress(aiOn);
   let res;
   try{
     if(tab==='eml'){
-      const f=document.getElementById('emlfile').files[0];
-      if(!f){st.textContent='Choose an EML file first.';return;}
-      const fd=new FormData();fd.append('file',f);fd.append('consent_reputation',consent);
+      const f=$('emlfile').files[0];
+      if(!f){st.textContent='Choose an EML file first.';stopProgress();btn.disabled=false;return;}
+      const fd=new FormData();fd.append('file',f);
+      fd.append('consent_reputation',consent);fd.append('consent_ai',aiOn);
       res=await fetch('/api/v1/scans',{method:'POST',body:fd});
     }else{
-      const content=tab==='body'?document.getElementById('body').value:document.getElementById('raw').value;
-      if(!content.trim()){st.textContent='Paste something first.';return;}
+      const content=tab==='body'?$('body').value:$('raw').value;
+      if(!content.trim()){st.textContent='Paste something first.';stopProgress();btn.disabled=false;return;}
       res=await fetch('/api/v1/scans',{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({input_type:tab,content,subject:document.getElementById('subject').value,sender:document.getElementById('sender').value,consent_reputation:consent,consent_ai:false})});
+        body:JSON.stringify({input_type:tab,content,subject:$('subject').value,
+          sender:$('sender').value,consent_reputation:consent,consent_ai:aiOn})});
     }
-    if(!res.ok){st.textContent='Error: '+(await res.text()).slice(0,200);return;}
-    const r=await res.json();showResult(r);st.textContent='';
-  }catch(e){st.textContent='Network error: '+e.message;}
+    if(!res.ok){const t=await res.text();
+      st.textContent=res.status===429?'Rate limit hit — wait a few minutes and retry.':'Error: '+t.slice(0,200);
+      stopProgress();btn.disabled=false;return;}
+    const r=await res.json();stopProgress();showResult(r);saveHistory(r);st.textContent='';
+  }catch(e){stopProgress();st.textContent='Network error: '+e.message;}
+  btn.disabled=false;
 }
-function vclass(v){return {'Low observed risk':'v-low','Suspicious':'v-susp','High risk':'v-high','Likely phishing':'v-likely','Insufficient evidence':'v-insuf'}[v]||'v-insuf';}
+
+/* ---- result rendering ---- */
+const VCLASS={'Low observed risk':'p-low','Suspicious':'p-susp','High risk':'p-high',
+  'Likely phishing':'p-likely','Insufficient evidence':'p-insuf'};
+const RINGCOL={'Low observed risk':'#4ade80','Suspicious':'#facc15','High risk':'#fb923c',
+  'Likely phishing':'#f87171','Insufficient evidence':'#6b7f9f'};
+const CATS={authentication:'Headers & auth',url_reputation:'URLs & reputation',
+  impersonation:'Impersonation',social_engineering:'Social engineering',
+  attachment:'Attachments',domain:'Domains',ai:'AI analysis'};
+function ringSVG(score,verdict){
+  const c=RINGCOL[verdict]||'#6b7f9f',R=56,C=2*Math.PI*R,off=C*(1-score/100);
+  return `<div class="ring"><svg width="132" height="132" viewBox="0 0 132 132">
+    <circle cx="66" cy="66" r="${R}" fill="none" stroke="#1a2942" stroke-width="10"/>
+    <circle cx="66" cy="66" r="${R}" fill="none" stroke="${c}" stroke-width="10"
+      stroke-linecap="round" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}">
+      <animate attributeName="stroke-dashoffset" from="${C.toFixed(1)}" to="${off.toFixed(1)}" dur="0.9s" fill="freeze"/></circle>
+    </svg><div class="val"><b>${score}</b><span>/ 100 risk</span></div></div>`;
+}
+function findingHTML(f){
+  return `<div class="finding ${esc(f.severity)}"><div class="fh">
+    <b>[${esc(f.rule_id)}] ${esc(f.title)}</b>
+    <span class="sev ${esc(f.severity)}">${esc(f.severity)}</span>
+    <span class="muted small">${esc(f.status)}</span>
+    <span class="pts">+${f.points} pts</span></div>
+    <p>${esc(f.explanation)}</p>
+    ${f.evidence?`<div class="ev"><span class="lbl">Evidence</span><br>${esc(f.evidence)}</div>`:''}
+    ${f.mitre?`<span class="mitre">MITRE ${esc(f.mitre)}</span>`:''}</div>`;
+}
 function showResult(r){
-  const el=document.getElementById('result');el.classList.remove('hidden');
+  const el=$('result');el.classList.remove('hidden');
   const groups={};for(const f of r.findings){(groups[f.category]=groups[f.category]||[]).push(f);}
-  el.innerHTML=`<h2>Result</h2>
-  <p><span class="verdict ${vclass(r.verdict)}">${esc(r.verdict)}</span></p>
-  <p><strong>Risk points:</strong> ${r.risk_points} / 100 &nbsp;·&nbsp; <strong>Coverage:</strong> ${r.coverage_percent}% &nbsp;·&nbsp; Scan ID: <code>${esc(r.scan_id)}</code></p>
-  <p>${esc(r.summary)}</p>
+  const reportURL=location.origin+'/api/v1/scans/'+encodeURIComponent(r.scan_id);
+  const ai=r.ai||{};
+  const aiHTML=ai.enabled?`<h3>AI analysis <span class="muted small">— opt-in second opinion</span></h3>
+    <div class="ai-box"><span class="tag">AI · ${esc(ai.model||'free model')}</span>
+    ${ai.status==='completed'
+      ?`<p><b>Verdict: ${esc(ai.category)}</b> · confidence ${ai.confidence}%
+        ${ai.points_added?` · <b style="color:var(--accent)">+${ai.points_added} pts</b>`:''}</p>
+        <div class="confbar"><i style="width:${ai.confidence}%"></i></div>
+        <p class="muted">${esc(ai.explanation||'')}</p>
+        ${ai.evidence&&ai.evidence.length?`<p class="small"><b>Verified evidence:</b></p><ul class="clean">${ai.evidence.map(e=>`<li>“${esc(e)}”</li>`).join('')}</ul>`:''}
+        ${ai.recommendations&&ai.recommendations.length?`<p class="small"><b>AI suggests:</b></p><ul class="clean">${ai.recommendations.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}`
+      :`<p class="muted">AI analysis unavailable: ${esc(ai.note||'no detail')}. The scan above is rules-only.</p>`}
+    <p class="muted small">${esc(ai.note||'')}</p></div>`
+    :`<h3>AI analysis</h3><p class="muted">Not requested for this scan. Tick “AI analysis” before scanning to get a free-model second opinion on redacted excerpts.</p>`;
+  const intel=(r.domain_intel||[]).filter(d=>d.lookalike.length||(d.rdap&&d.rdap.status==='ok'));
+  el.innerHTML=`
+  <div class="verdict-head">${ringSVG(r.risk_points,r.verdict)}
+    <div class="verdict-txt">
+      <span class="pill ${VCLASS[r.verdict]||'p-insuf'}">${esc(r.verdict)}</span>
+      <p class="meta"><strong>Coverage:</strong> ${r.coverage_percent}% of applicable checks ·
+      <strong>Rules:</strong> ${esc(r.rule_version)}<br>
+      Scan ID: <code>${esc(r.scan_id)}</code> · ${esc(r.created_at||'')}</p>
+      <p>${esc(r.summary)}</p>
+    </div>
+  </div>
+  <div class="actions">
+    <button class="btn ghost" onclick="copyText('${reportURL}',this)">Copy report link</button>
+    <a class="btn ghost" style="text-decoration:none" href="/api/v1/scans/${esc(r.scan_id)}/report" download>Download JSON</a>
+    <a class="btn ghost" style="text-decoration:none" href="/api/v1/scans/${esc(r.scan_id)}/report.pdf" download>Download PDF</a>
+    <button class="btn danger" onclick="delScan('${esc(r.scan_id)}')">Delete this scan</button>
+  </div>
+  <p class="muted small">Shareable report link (valid 24h): <code>${esc(reportURL)}</code></p>
   <h3>Findings by module</h3>
-  ${Object.entries(groups).map(([cat,fs])=>`<h4>${esc(cat)} (${fs.reduce((a,f)=>a+f.points,0)} pts)</h4>`+fs.map(f=>`<div class="finding ${esc(f.severity)}"><strong>[${esc(f.rule_id)}] ${esc(f.title)}</strong> — ${esc(f.severity)}, ${esc(f.status)}, +${f.points} pts<br>${esc(f.explanation)}${f.evidence?`<br><span class="muted">Evidence: ${esc(f.evidence)}</span>`:''}${f.mitre?`<br><span class="muted">MITRE: ${esc(f.mitre)}</span>`:''}</div>`).join('')).join('')||'<p>No findings.</p>'}
-  <h3>Indicators (defanged, inert — do not click)</h3>
-  <ul>${r.iocs.map(i=>`<li>${esc(i.type)}: <code>${esc(i.defanged)}</code></li>`).join('')||'<li>None found.</li>'}</ul>
+  ${Object.keys(groups).length?Object.entries(groups).map(([cat,fs])=>
+    `<h4>${esc(CATS[cat]||cat)} — ${fs.reduce((a,f)=>a+f.points,0)} pts</h4>`+
+    fs.map(findingHTML).join('')).join(''):'<p class="muted">No findings.</p>'}
+  ${intel.length?`<h3>Domain intelligence</h3>`+intel.map(d=>`<div class="finding low">
+    <div class="fh"><b>${esc(d.defanged)}</b><span class="muted small">source: ${esc(d.source)}</span></div>
+    ${d.rdap&&d.rdap.status==='ok'?`<p>Registered ${d.rdap.age_days} day(s) ago${d.rdap.registrar?` via ${esc(d.rdap.registrar)}`:''}.</p>`
+      :d.rdap?`<p>RDAP: ${esc(d.rdap.status)} — ${esc(d.rdap.detail||'')}</p>`:''}
+    ${d.lookalike.map(l=>`<p>⚠ ${esc(l.title)} (+${l.points} pts)</p>`).join('')}</div>`).join(''):''}
+  ${aiHTML}
+  <h3>Indicators <span class="muted small">— defanged, inert, do not click</span></h3>
+  <div class="chips">${r.iocs.length?r.iocs.map(i=>
+    `<span class="chip"><span title="${esc(i.value)}">${esc(i.defanged)}</span>
+     <button onclick="copyText('${esc(i.defanged)}',this)">Copy</button></span>`).join(''):'<span class="muted">None found.</span>'}</div>
   <h3>Attachments</h3>
-  <ul>${r.attachments.map(a=>`<li>${esc(a.filename||'(unnamed)')} — ${a.size_bytes} bytes, SHA-256 <code>${esc(a.sha256)}</code></li>`).join('')||'<li>None.</li>'}</ul>
+  ${r.attachments.length?`<table><tr><th>File</th><th>Size</th><th>SHA-256</th></tr>${r.attachments.map(a=>
+    `<tr><td>${esc(a.filename||'(unnamed)')}</td><td>${a.size_bytes} B</td>
+     <td><code>${esc(a.sha256)}</code></td></tr>`).join('')}</table>`:'<p class="muted">None.</p>'}
   <h3>Reputation providers</h3>
-  <ul>${(r.provider_results||[]).map(p=>`<li><strong>${esc(p.provider)}</strong>: ${esc(p.status)} — ${esc(p.detail)}</li>`).join('')}</ul>
-  <h3>Recommendations</h3><ul>${r.recommendations.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>
-  <h3>Limitations</h3><ul>${r.limitations.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>
-  <p><a href="/api/v1/scans/${esc(r.scan_id)}/report" download>Download JSON report</a> · <a href="/api/v1/scans/${esc(r.scan_id)}/report.pdf" download>Download PDF report</a> · <button onclick="delScan('${esc(r.scan_id)}')">Delete this scan</button></p>`;
+  <ul class="clean">${(r.provider_results||[]).map(p=>
+    `<li><b>${esc(p.provider)}</b> — ${esc(p.status)}: ${esc(p.detail)}</li>`).join('')}</ul>
+  <h3>Recommendations</h3><ul class="clean">${r.recommendations.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>
+  <h3>Limitations</h3><ul class="clean">${r.limitations.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`;
+  el.scrollIntoView({behavior:'smooth',block:'start'});
 }
-async function delScan(id){await fetch('/api/v1/scans/'+id,{method:'DELETE'});document.getElementById('result').innerHTML='<p>Scan deleted.</p>';}
+async function delScan(id){await fetch('/api/v1/scans/'+id,{method:'DELETE'});
+  $('result').innerHTML='<p>Scan deleted.</p>';removeHistory(id);}
+
+/* ---- history (localStorage only) ---- */
+function loadHistory(){try{return JSON.parse(localStorage.getItem('phishguard-history')||'[]');}catch(e){return [];}}
+function saveHistory(r){const h=loadHistory().filter(x=>x.scan_id!==r.scan_id);
+  h.unshift({scan_id:r.scan_id,verdict:r.verdict,points:r.risk_points,
+    subject:r.subject||'(no subject)',sender:r.sender||'',created_at:r.created_at||''});
+  try{localStorage.setItem('phishguard-history',JSON.stringify(h.slice(0,20)));}catch(e){}
+  renderHistory();}
+function removeHistory(id){try{localStorage.setItem('phishguard-history',
+  JSON.stringify(loadHistory().filter(x=>x.scan_id!==id)));}catch(e){}renderHistory();}
+function clearHistory(){try{localStorage.removeItem('phishguard-history');}catch(e){}renderHistory();}
+function renderHistory(){const h=loadHistory();const el=$('history');
+  if(!h.length){el.innerHTML='<p class="empty">No scans yet in this browser.</p>';return;}
+  el.innerHTML=h.map(x=>`<div class="hist-item" onclick="loadScan('${esc(x.scan_id)}')">
+    <span class="pill ${VCLASS[x.verdict]||'p-insuf'}" style="font-size:.8rem;padding:4px 10px">${esc(x.verdict)}</span>
+    <span class="v"><b>${esc(x.subject)}</b><span>${esc(x.sender)} · ${x.points} pts · ${esc((x.created_at||'').slice(0,16).replace('T',' '))}</span></span>
+    </div>`).join('');}
+async function loadScan(id){const st=$('status');st.textContent='Loading report…';
+  try{const res=await fetch('/api/v1/scans/'+id);
+    if(!res.ok){st.textContent='Report expired or deleted.';return;}
+    showResult(await res.json());st.textContent='';}
+  catch(e){st.textContent='Network error: '+e.message;}}
+
+/* ---- health ---- */
+fetch('/healthz').then(r=>r.json()).then(d=>{
+  $('health').textContent='Service online · rules '+d.rule_version+(d.ai_configured?' · AI ready':' · AI off (no key)');
+  $('rulever').textContent=d.rule_version;
+}).catch(()=>{$('health').textContent='Service unreachable';});
+renderHistory();
 </script>
 </body>
 </html>

@@ -15,23 +15,27 @@ from email import policy
 from email.parser import BytesParser
 from urllib.parse import urlparse
 
-RULE_VERSION = "1.0.0"
+RULE_VERSION = "1.1.0"
 MAX_INPUT_BYTES = 5 * 1024 * 1024
 MAX_PARTS = 50
 
-# Category caps from spec section 8.
+# Category caps from spec section 8 (social_engineering raised 15 -> 25 in
+# v1.1: the old cap let urgency + credential + OTP collapse to 15 points,
+# which scored a clear phishing body as Low).
 CATEGORY_CAPS = {
     "authentication": 20,
     "url_reputation": 25,
     "impersonation": 15,
-    "social_engineering": 15,
+    "social_engineering": 25,
     "attachment": 15,
-    "domain": 10,
+    "domain": 15,
+    "ai": 10,
 }
 
 SHORTENERS = {
     "bit.ly", "tinyurl.com", "t.co", "goo.gl", "ow.ly", "is.gd", "buff.ly",
     "adf.ly", "shorte.st", "cutt.ly", "rb.gy", "s.id", "rebrand.ly",
+    "tiny.cc", "bitly.is", "shorturl.at", "v.gd", "qr.ae", "trib.al",
 }
 SUSPICIOUS_TLDS = {
     "xyz", "top", "click", "link", "zip", "mov", "ru", "su", "tk", "ml",
@@ -42,12 +46,70 @@ RISKY_EXTENSIONS = {
     ".hta", ".lnk", ".iso", ".img", ".apk", ".com", ".pif", ".zip", ".rar",
     ".7z", ".docm", ".xlsm", ".pptm",
 }
-# Brand names used only to flag *sender-domain mismatch* impersonation signals.
+# Brand names used only to flag *sender-domain mismatch* impersonation signals
+# and lookalike / typosquat domains (see domain_intel.py).
 KNOWN_BRANDS = {
     "microsoft", "google", "apple", "amazon", "paypal", "netflix", "facebook",
     "meta", "instagram", "linkedin", "github", "dropbox", "whatsapp", "visa",
     "mastercard", "hsbc", "chase", "barclays", "icici", "hdfc", "sbi",
     "razorpay", "paytm", "flipkart", "ola", "zomato", "swiggy",
+    "bankofamerica", "wellsfargo", "citibank", "axis", "kotak", "phonepe",
+    "binance", "coinbase", "spotify", "adobe", "zoom", "slack", "telegram",
+    "steam", "irctc", "dhl", "fedex", "ups", "americanexpress", "amex",
+    "discover", "stripe", "ledger", "gmail", "outlook", "yahoo",
+    "meesho", "ajio", "myntra", "snapdeal", "payu", "ccavenue",
+    "airtel", "jio", "vodafone", "idea", "bsnl",
+}
+# Official domains for the brands above (subset that matters for lookalike
+# checks). A domain that is exactly one of these is legitimate; anything
+# merely *containing* the brand name is suspicious.
+OFFICIAL_DOMAINS = {
+    "microsoft": {"microsoft.com", "outlook.com", "live.com", "hotmail.com",
+                  "office.com", "windows.com", "xbox.com"},
+    "google": {"google.com", "gmail.com", "youtube.com", "google.co.in"},
+    "apple": {"apple.com", "icloud.com", "me.com", "mac.com"},
+    "amazon": {"amazon.com", "amazon.in", "aws.amazon.com"},
+    "paypal": {"paypal.com", "paypal.me"},
+    "netflix": {"netflix.com"},
+    "facebook": {"facebook.com", "fb.com"},
+    "meta": {"meta.com"},
+    "instagram": {"instagram.com"},
+    "linkedin": {"linkedin.com"},
+    "github": {"github.com"},
+    "dropbox": {"dropbox.com"},
+    "whatsapp": {"whatsapp.com"},
+    "visa": {"visa.com"},
+    "mastercard": {"mastercard.com"},
+    "hsbc": {"hsbc.com", "hsbc.co.in"},
+    "chase": {"chase.com", "jpmorganchase.com"},
+    "barclays": {"barclays.com", "barclays.co.in"},
+    "icici": {"icicibank.com"},
+    "hdfc": {"hdfcbank.com"},
+    "sbi": {"sbi.co.in", "onlinesbi.com"},
+    "razorpay": {"razorpay.com"},
+    "paytm": {"paytm.com"},
+    "flipkart": {"flipkart.com"},
+    "bankofamerica": {"bankofamerica.com"},
+    "wellsfargo": {"wellsfargo.com"},
+    "citibank": {"citi.com", "citibank.co.in"},
+    "axis": {"axisbank.com"},
+    "kotak": {"kotak.com"},
+    "phonepe": {"phonepe.com"},
+    "binance": {"binance.com"},
+    "coinbase": {"coinbase.com"},
+    "spotify": {"spotify.com"},
+    "adobe": {"adobe.com"},
+    "zoom": {"zoom.us"},
+    "slack": {"slack.com"},
+    "telegram": {"telegram.org"},
+    "steam": {"steampowered.com", "steamcommunity.com"},
+    "irctc": {"irctc.co.in"},
+    "dhl": {"dhl.com"},
+    "fedex": {"fedex.com"},
+    "stripe": {"stripe.com"},
+    "gmail": {"gmail.com"},
+    "outlook": {"outlook.com"},
+    "yahoo": {"yahoo.com"},
 }
 MAGIC = {
     b"%PDF": ".pdf",
@@ -359,6 +421,129 @@ def _analyse_urls(urls: list, body_text: str, html_body: str, findings: list, io
     iocs[:] = deduped
 
 
+def _levenshtein(a: str, b: str) -> int:
+    if a == b:
+        return 0
+    if not a:
+        return len(b)
+    if not b:
+        return len(a)
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1,
+                           prev[j - 1] + (0 if ca == cb else 1)))
+        prev = cur
+    return prev[-1]
+
+
+_MULTI_SUFFIXES = {
+    "co.in", "co.uk", "com.au", "co.nz", "com.br", "co.za", "org.uk",
+    "ac.uk", "gov.in", "co.jp", "com.mx", "com.ar", "com.tr", "co.kr",
+}
+
+# Confusable Latin-lookalike Cyrillic/Greek letters (homoglyph detection).
+CONFUSABLES = set("аеорсхуіјѕһԁɡʏ")
+
+
+def _registrable(domain: str) -> str:
+    domain = domain.lower().strip().rstrip(".")
+    parts = domain.split(".")
+    if len(parts) <= 2:
+        return domain
+    suffix = ".".join(parts[-2:])
+    if suffix in _MULTI_SUFFIXES and len(parts) >= 3:
+        return ".".join(parts[-3:])
+    return ".".join(parts[-2:])
+
+
+def _official_brand(domain: str):
+    reg = _registrable(domain)
+    for brand, officials in OFFICIAL_DOMAINS.items():
+        if reg in officials:
+            return brand
+    return None
+
+
+def lookalike_check(domain: str) -> list:
+    """Local lookalike / typosquat / homoglyph check for one domain.
+
+    Returns list of (rule_id, severity, title, explanation, evidence, points).
+    No data leaves the server, so this runs inside scan_email on every scan.
+    """
+    out = []
+    dom = (domain or "").lower().strip().rstrip(".")
+    if not dom or "." not in dom:
+        return out
+    if _official_brand(dom):
+        return out
+    reg = _registrable(dom)
+    label = reg.split(".")[0]
+
+    # DOM-06: punycode / non-ASCII (homograph) domain.
+    decoded = dom
+    if "xn--" in dom:
+        try:
+            decoded = dom.encode("ascii").decode("idna")
+        except Exception:
+            decoded = dom
+    non_ascii = any(ord(c) > 127 for c in decoded)
+    confusable = any(c in CONFUSABLES for c in decoded)
+    if "xn--" in dom or non_ascii or confusable:
+        out.append(("DOM-06", "high",
+                    "Punycode / homoglyph domain (possible homograph attack)",
+                    "This domain uses punycode or characters that look like "
+                    "Latin letters. Such domains can visually impersonate a "
+                    "trusted brand.",
+                    defang(dom), 8))
+        return out  # one strong signal is enough; skip brand-distance noise
+
+    tokens = re.split(r"[-_]", label)
+    for brand in sorted(KNOWN_BRANDS):
+        # Brand name embedded in a non-official domain, e.g.
+        # microsoft-secure.xyz or paypal-support.com. The brand must sit
+        # at a token boundary (start/end or next to -/_) so pineapple.com
+        # does not false-positive on "apple".
+        if re.search(r"(^|[-_])" + re.escape(brand) + r"([-_]|$)", label):
+            out.append(("DOM-05", "high",
+                        f"Brand name '{brand}' used in a non-official domain",
+                        f"The domain contains the brand name {brand.title()} "
+                        f"but is not that brand's official domain. Attackers "
+                        f"register lookalike domains around trusted names.",
+                        defang(dom), 8))
+            return out
+        # Typosquat: one (or for long names two) edits away from the brand.
+        for tok in tokens:
+            if tok == brand:
+                continue
+            dist = _levenshtein(tok, brand)
+            limit = 2 if len(brand) >= 8 else 1
+            if 0 < dist <= limit and len(tok) >= 4:
+                out.append(("DOM-04", "high",
+                            f"Possible typosquat of {brand.title()}",
+                            f"The domain '{tok}' is {dist} edit(s) away from "
+                            f"the brand name {brand.title()} — a common "
+                            f"typosquatting pattern (e.g. micros0ft, paypa1).",
+                            defang(dom), 10))
+                return out
+    return out
+
+
+def _analyse_lookalikes(domains: list, findings: list):
+    """Run lookalike checks for a list of domains; append findings."""
+    seen = set()
+    for dom in domains:
+        dom = (dom or "").lower().strip().rstrip(".")
+        if not dom or dom in seen:
+            continue
+        seen.add(dom)
+        for rule_id, sev, title, expl, ev, pts in lookalike_check(dom):
+            findings.append(Finding(rule_id, "domain", sev, "detected",
+                                    title, expl, ev, points=pts,
+                                    mitre="T1566.002"))
+
+
 def _analyse_attachments(parts, findings: list, attachments_out: list):
     for part in parts:
         cd = str(part.get("Content-Disposition") or "")
@@ -422,7 +607,7 @@ def _analyse_content(text: str, sender: str, subject: str, findings: list):
                                 "Urgency / pressure language",
                                 "The message pressures the reader to act quickly, "
                                 "which reduces time to verify. Common in phishing.",
-                                "; ".join(hits[:3]), points=6, mitre="T1566"))
+                                "; ".join(hits[:3]), points=8, mitre="T1566"))
     # SOC-02 credential request
     hits = _match(CREDENTIAL_PATTERNS, low)
     if hits:
@@ -430,7 +615,7 @@ def _analyse_content(text: str, sender: str, subject: str, findings: list):
                                 "Asks for credentials or login",
                                 "The message asks the reader to sign in, verify a "
                                 "password, or enter credentials via a link.",
-                                "; ".join(hits[:3]), points=9, mitre="T1566.002"))
+                                "; ".join(hits[:3]), points=12, mitre="T1566.002"))
     # SOC-03 payment diversion / invoice
     hits = _match(PAYMENT_PATTERNS, low)
     if hits:
@@ -439,7 +624,7 @@ def _analyse_content(text: str, sender: str, subject: str, findings: list):
                                 "Requests payment, bank-detail changes, or an "
                                 "invoice action — a common business-email-"
                                 "compromise pattern.",
-                                "; ".join(hits[:3]), points=9, mitre="T1566.002"))
+                                "; ".join(hits[:3]), points=12, mitre="T1566.002"))
     # SOC-05 OTP
     hits = _match(OTP_PATTERNS, low)
     if hits:
@@ -447,7 +632,7 @@ def _analyse_content(text: str, sender: str, subject: str, findings: list):
                                 "Requests a one-time code / OTP",
                                 "Asking for an OTP is a strong account-takeover "
                                 "signal; legitimate services never ask you to share "
-                                "one.", "; ".join(hits[:3]), points=8))
+                                "one.", "; ".join(hits[:3]), points=10))
     # SOC-06 BEC / job scam
     hits = _match(BEC_PATTERNS, low) + _match(JOB_SCAM_PATTERNS, low)
     if hits:
@@ -489,18 +674,18 @@ def _verdict(points: int, coverage: int, findings: list) -> str:
                  for f in findings)
     cats = {f.category for f in findings
             if f.status in ("detected", "failed") and f.points}
-    if coverage < 40 and points < 25 and not strong:
+    if coverage < 40 and points < 20 and not strong:
         return "Insufficient evidence"
-    if points >= 75:
+    if points >= 65:
         return "Likely phishing"
     # High-risk override (spec section 8): a strong indicator spread across
-    # three or more independent modules at 40+ points is High even if the
-    # raw total is below 50, because category caps suppress correlated totals.
-    if points >= 40 and strong and len(cats) >= 3:
+    # three or more independent modules at 35+ points is High even if the
+    # raw total is below 40, because category caps suppress correlated totals.
+    if points >= 35 and strong and len(cats) >= 3:
         return "High risk"
-    if points >= 50:
+    if points >= 40:
         return "High risk"
-    if points >= 25:
+    if points >= 20:
         return "Suspicious"
     return "Low observed risk"
 
@@ -580,6 +765,12 @@ def scan_email(input_type: str, content: str = "", raw_bytes: bytes = b"",
         findings.append(Finding("URL-00", "url_reputation", "low", "not_detected",
                                 "No URLs found", "No links were found in the message.",
                                 ""))
+    # Lookalike / typosquat / homoglyph checks on sender + link domains.
+    # Purely local, so they run on every scan (no consent needed).
+    sender_dom = sender.split("@")[-1].lower() if "@" in sender else ""
+    _analyse_lookalikes(
+        [sender_dom] + [i["value"] for i in iocs if i["type"] == "domain"],
+        findings)
     _analyse_content((subject + "\n" + text_body), sender, subject, findings)
 
     # Coverage: applicable checks completed / applicable checks.

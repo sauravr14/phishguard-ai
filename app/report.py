@@ -69,6 +69,31 @@ def build_pdf(report: dict) -> bytes:
     for lim in report.get("limitations", []):
         lines.extend("  * " + l for l in _wrap(lim, 92))
     lines.append("")
+    ai = report.get("ai") or {}
+    if ai.get("enabled"):
+        lines.append("AI analysis (opt-in, OpenRouter free model):")
+        lines.append(f"  Model: {ai.get('model') or 'n/a'} | Status: {ai.get('status')}")
+        if ai.get("category"):
+            lines.append(f"  Category: {ai.get('category')} "
+                         f"(confidence {ai.get('confidence')}%)")
+        if ai.get("explanation"):
+            lines.extend("  " + l for l in _wrap(str(ai["explanation"]), 92))
+        if ai.get("points_added"):
+            lines.append(f"  Points added by AI: +{ai['points_added']}")
+        lines.append("")
+    intel = report.get("domain_intel") or []
+    if intel:
+        lines.append("Domain intelligence (RDAP + lookalike):")
+        for rec in intel:
+            rd = rec.get("rdap") or {}
+            age = rd.get("age_days")
+            age_txt = f", registered {age} days ago" if age is not None else ""
+            lines.append(f"- {rec.get('defanged', rec.get('domain'))}{age_txt}"
+                         + (f" (registrar: {rd['registrar']})"
+                            if rd.get("registrar") else ""))
+            for lk in rec.get("lookalike", []):
+                lines.append(f"  * {lk.get('title')} (+{lk.get('points')} pts)")
+        lines.append("")
     lines.append("Recommendations:")
     for r in report.get("recommendations", []):
         lines.extend("  * " + l for l in _wrap(r, 92))

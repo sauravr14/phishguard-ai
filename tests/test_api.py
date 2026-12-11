@@ -86,3 +86,44 @@ def test_enrichment_off_by_default_reports_not_run():
     assert r.status_code == 202
     providers = {p["provider"]: p["status"] for p in r.json()["provider_results"]}
     assert providers.get("URLhaus") == "not_run"
+
+
+def test_ai_consent_without_key_degrades_to_rules_only(monkeypatch):
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    r = client.post("/api/v1/scans", json={
+        "input_type": "body", "content": "Hello, weekly digest here.",
+        "consent_reputation": False, "consent_ai": True})
+    assert r.status_code == 202, r.text
+    ai = r.json()["ai"]
+    assert ai["enabled"] is True
+    assert ai["status"] == "unavailable"
+    assert ai["points_added"] == 0
+
+
+def test_domain_intel_present_in_report():
+    r = client.post("/api/v1/scans", json={
+        "input_type": "body",
+        "content": "Verify your password at https://micros0ft-secure.xyz/login",
+        "sender": "support@micros0ft-secure.xyz",
+        "consent_reputation": False})
+    assert r.status_code == 202
+    data = r.json()
+    assert "domain_intel" in data
+    assert any(d["domain"] == "micros0ft-secure.xyz" for d in data["domain_intel"])
+    assert any(lk["rule_id"] == "DOM-04"
+               for d in data["domain_intel"] for lk in d["lookalike"])
+
+
+def test_rate_limit_429(monkeypatch):
+    import app.main as main_mod
+    monkeypatch.setattr(main_mod, "RATE_LIMIT_MAX", 2)
+    monkeypatch.setattr(main_mod, "RATE_LIMIT_WINDOW", 600)
+    main_mod._rate_buckets.clear()
+    payload = {"input_type": "body", "content": "hello"}
+    assert client.post("/api/v1/scans", json=payload).status_code == 202
+    assert client.post("/api/v1/scans", json=payload).status_code == 202
+    r = client.post("/api/v1/scans", json=payload)
+    assert r.status_code == 429
+    assert "Retry-After" in r.headers
+    main_mod._rate_buckets.clear()
+    monkeypatch.setattr(main_mod, "RATE_LIMIT_MAX", 30)

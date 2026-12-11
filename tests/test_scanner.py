@@ -83,6 +83,33 @@ def test_body_phishing_text_scores():
     assert r.verdict in ("Suspicious", "High risk", "Likely phishing")
 
 
+def test_lenient_case_fixture_is_high():
+    """Regression: the urgency + credential + mismatched reply-to +
+    suspicious-link combination used to score Low (15 pts) as body-only.
+    As a full email it must land High / Likely phishing."""
+    r = scan_email("eml", raw_bytes=_load("phishing_body_lenient.eml"))
+    assert r.verdict in ("High risk", "Likely phishing")
+    assert r.risk_points >= 40
+    ids = {f.rule_id for f in r.findings if f.status in ("detected", "failed")}
+    assert "SOC-01" in ids  # urgency
+    assert "SOC-02" in ids  # credential request
+    assert "AUTH-02" in ids  # Reply-To domain differs from From
+    assert "URL-02" in ids  # shortener
+    assert "DOM-04" in ids or "DOM-05" in ids  # typosquat / brand-in-domain
+
+
+def test_body_only_urgency_plus_credential_is_not_low():
+    """The exact old lenient case: body-only urgency + credential request
+    scored Low at 15 points. It must now be at least Suspicious."""
+    r = scan_email(
+        "body",
+        content="URGENT: Your account will be closed today. Click here to "
+                "verify your password and sign in now.",
+    )
+    assert r.risk_points >= 20
+    assert r.verdict in ("Suspicious", "High risk", "Likely phishing")
+
+
 def test_defang():
     assert defang("https://evil.example.com/x") == "hxxps://evil[.]example[.]com/x"
     assert defang("http://a.b") == "hxxp://a[.]b"

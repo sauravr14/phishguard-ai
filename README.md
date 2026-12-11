@@ -1,37 +1,58 @@
-# PhishGuard AI — MVP (Slice 1)
+# PhishGuard AI — v1.1 (Slice 2 + AI + domain intel)
 
 Explainable email threat investigation platform. Paste an email body, raw
 source, or upload an EML file and get a verdict with evidence, coverage,
 and limitations — without visiting any link or executing any attachment.
 
-**Status:** local MVP, built and tested 2026-12-11. Not deployed anywhere.
+**Status:** v1.1 built and tested 2026-12-11; deployed on GCP VPS (Docker
+Compose + Cloudflare quick tunnel). Public URL in `PUBLIC_URL.txt`.
+GitHub: https://github.com/sauravr14/phishguard-ai
 
-## What is implemented (Slice 1 + Slice 2 enrichment)
+## What is implemented (v1.1)
 
-- **FastAPI backend + SQLite** — no Redis/Celery/Postgres in the MVP.
-- **Static frontend** served by the backend (`/`) — landing text, scanner tabs
-  (paste body / raw source / EML upload), results with verdict, points,
-  findings grouped by module, defanged IOCs, recommendations, JSON/PDF export.
-- **Deterministic scanner** (`app/scanner.py`, rule version 1.0.0):
+- **FastAPI backend + SQLite** — no Redis/Celery/Postgres.
+- **Redesigned frontend** (`app/static/index.html`, vanilla CSS/JS, no CDN):
+  dark SOC-tool theme, animated risk-score ring, staged scan progress,
+  findings grouped by module, defanged IOC chips with copy buttons, sample
+  emails, AI + reputation opt-ins, browser-local scan history, shareable
+  report link, JSON/PDF export, mobile responsive.
+- **Deterministic scanner** (`app/scanner.py`, rule version 1.1.0):
   - Headers/auth: From / Reply-To / Return-Path mismatches, missing
     Message-ID / Received, Authentication-Results *as reported* (SPF/DKIM/
     DMARC pass/fail) — never claimed as independently verified.
   - URLs/domains: visible + HTML href extraction, misleading link text,
     shorteners, suspicious TLDs, IP-literal URLs, deep subdomains, punycode,
     sender-domain TLD.
+  - Lookalike / typosquat / homoglyph (`DOM-04/05/06`): edit-distance and
+    token-boundary brand checks against ~60 brands, punycode/confusable
+    detection. Purely local, runs on every scan.
   - Attachments: SHA-256, risky extensions, extension/content mismatch,
     double extensions. Never executed, never uploaded anywhere.
   - Social engineering: urgency, credential/OTP requests, payment diversion
     / invoice, impersonation (brand mentioned vs sender domain), BEC / job scams.
-  - Scoring per spec §8 weights (auth 20, malicious URL 25, impersonation 15,
-    social engineering 15, attachment 15, domain 10), per-category caps,
-    verdict bands Low / Suspicious / High / Likely phishing, plus
-    **Insufficient evidence** when coverage is sparse, and a documented
-    high-risk override (40+ points, a strong finding, 3+ modules).
+  - Scoring (retuned v1.1 — the old weights scored a clear phishing body as
+    Low, 15 pts): auth 20, malicious URL 25, impersonation 15,
+    social engineering 25, attachment 15, domain 15, AI 10; verdict bands
+    Suspicious 20 / High 40 / Likely phishing 65, plus **Insufficient
+    evidence** when coverage is sparse, and a documented high-risk override
+    (35+ points, a strong finding, 3+ modules).
+- **Domain intelligence** (`app/domain_intel.py`): RDAP lookups (opt-in with
+  reputation consent) for sender/link domain registration date + registrar;
+  &lt;30 days = strong signal (+10), &lt;90 days = moderate (+5). Any failure
+  is `unavailable`, never clean.
 - **Free enrichment, opt-in only** (`app/enrichment.py`): URLhaus (URL) and
   ThreatFox (hash). No VirusTotal (needs a key). Provider failure/timeout
-  returns `unavailable`, never `clean`. AI is **OFF** — the API accepts
-  `consent_ai` but ignores it.
+  returns `unavailable`, never `clean`.
+- **AI analysis, opt-in only** (`app/ai.py`): OpenRouter free models
+  (default `liquid/lfm-2.5-2.6b:free`, with free-model fallback chain on
+  402/429/404). The model receives only redacted/minimized excerpts +
+  rule findings; its JSON answer is schema-validated and every evidence
+  excerpt is verified verbatim against the source text. AI can only ADD
+  points (max +10, `AI-01`); it never overrides a rule finding, and any
+  failure degrades to rules-only. Key comes from the server environment
+  (`OPENROUTER_API_KEY`) — never in the repo, chat, or reports.
+- **Rate limiting:** 30 scans per IP per 10 minutes (in-memory sliding
+  window; `RATE_LIMIT_MAX_REQUESTS` / `RATE_LIMIT_WINDOW_SECONDS`).
 - **API:** `POST /api/v1/scans`, `GET /api/v1/scans/{id}`,
   `GET /api/v1/scans/{id}/report` (JSON), `GET /api/v1/scans/{id}/report.pdf`,
   `DELETE /api/v1/scans/{id}`, `GET /healthz`.
@@ -56,7 +77,7 @@ Run the tests:
 
 ```bash
 .venv/bin/python -m pytest tests/ -q
-# 18 passed (2026-12-11)
+# 41 passed (2026-12-11, v1.1)
 ```
 
 ## Honest limits
@@ -65,8 +86,9 @@ Run the tests:
   headers *report*; pasted headers can be forged.
 - No URL fetching: reputation is only via opt-in provider lookups of the URL
   string / hash. "Not listed" is not proof of safety.
-- Rules only — no AI classifier, no labelled-data evaluation, no accuracy
-  claims. A low score never guarantees safety.
+- Rules only — no labelled-data evaluation, no accuracy claims. A low score
+  never guarantees safety. AI is a second opinion on redacted excerpts, not
+  a verdict override.
 - Single local SQLite file; no accounts, no auth beyond the random scan ID;
   do not expose this as-is on the public internet.
 - Enrichment needs outbound internet to abuse.ch; offline it degrades to
@@ -75,23 +97,35 @@ Run the tests:
 ## NOT implemented (later slices)
 
 - Gmail Chrome extension (Slice 3)
-- AI-assisted analysis (opt-in, provider abstraction)
 - Accounts / private scan history
 - Telegram bot, SIEM integrations
-- Deployment (Docker Compose, GCP VPS, HTTPS, domain) — see spec §13
+
+## Deployment (GCP VPS, Docker Compose + Cloudflare quick tunnel)
+
+```bash
+# on the VPS, in ~/phishguard-ai (code is synced from this repo)
+docker compose up -d --build     # rebuilds phishguard-ai; tunnel container stays up
+docker logs phishguard-tunnel    # current https://*.trycloudflare.com URL
+```
+
+Server-side `.env` (never committed) holds `OPENROUTER_API_KEY` for the
+opt-in AI. The tunnel URL changes when the tunnel restarts — update
+`PUBLIC_URL.txt` after redeploy. Vercel is NOT used (blocked, team-scope).
 
 ## Layout
 
 ```
 app/
-  main.py        FastAPI app + API routes
-  scanner.py     deterministic detection engine + scoring
+  main.py        FastAPI app + API routes + rate limiting
+  scanner.py     deterministic detection engine + scoring + lookalike checks
   enrichment.py  URLhaus / ThreatFox (opt-in, free, no key)
+  domain_intel.py  RDAP domain-age checks (opt-in) + lookalike report records
+  ai.py          OpenRouter free-model analysis (opt-in, redacted input only)
   store.py       SQLite report storage, 24h expiry
   report.py      minimal pure-stdlib PDF writer
   static/        frontend (index.html, vanilla JS)
 tests/
   fixtures/      synthetic emails (newsletter, password reset, phishing,
-                 invoice scam, malformed MIME, missing headers)
-  test_scanner.py  test_api.py
+                 invoice scam, malformed MIME, missing headers, lenient case)
+  test_scanner.py  test_api.py  test_domain_intel.py  test_ai.py
 ```

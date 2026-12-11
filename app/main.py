@@ -1,16 +1,23 @@
-"""PhishGuard AI MVP — FastAPI backend + static frontend.
+"""PhishGuard AI — FastAPI backend + static frontend.
 
 Endpoints:
   GET  /healthz
   POST /api/v1/scans            JSON body scan, or multipart EML upload
-  GET  /api/v1/scans/{id}       stored report
+  GET  /api/v1/scans/{id}       stored report (shareable report link)
   GET  /api/v1/scans/{id}/report        JSON download
   GET  /api/v1/scans/{id}/report.pdf    PDF download
   DELETE /api/v1/scans/{id}
+
+Rate limiting: 30 scans per IP per 10 minutes (in-memory, sliding window).
+AI analysis is opt-in per scan (consent_ai) via OpenRouter free models;
+without consent or without a configured key the scan is rules-only.
 """
 from __future__ import annotations
 
+import json
 import os
+import threading
+import time
 from datetime import datetime, timezone
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
@@ -19,14 +26,43 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import store
+from .ai import analyse_with_ai
+from .domain_intel import analyse_domains
 from .enrichment import enrich
 from .report import build_pdf
-from .scanner import RULE_VERSION, finding_to_dict, scan_email
+from .scanner import RULE_VERSION, _score, _verdict, finding_to_dict, scan_email
 
 MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_BYTES", str(5 * 1024 * 1024)))
+RATE_LIMIT_WINDOW = int(os.environ.get("RATE_LIMIT_WINDOW_SECONDS", "600"))
+RATE_LIMIT_MAX = int(os.environ.get("RATE_LIMIT_MAX_REQUESTS", "30"))
 
-app = FastAPI(title="PhishGuard AI", version="1.0.0",
-              description="Explainable email threat investigation (MVP, deterministic rules only; AI off).")
+app = FastAPI(title="PhishGuard AI", version="1.1.0",
+              description="Explainable email threat investigation. "
+                          "Deterministic rules first; opt-in AI via OpenRouter "
+                          "free models, RDAP domain age and lookalike checks.")
+
+# ---- simple in-memory per-IP rate limiting (sliding window) -------------
+_rate_lock = threading.Lock()
+_rate_buckets: dict = {}
+
+
+def _check_rate_limit(ip: str) -> int | None:
+    """Return seconds to wait when over the limit, else None."""
+    now = time.time()
+    with _rate_lock:
+        bucket = _rate_buckets.setdefault(ip, [])
+        bucket[:] = [t for t in bucket if now - t < RATE_LIMIT_WINDOW]
+        if len(bucket) >= RATE_LIMIT_MAX:
+            return int(RATE_LIMIT_WINDOW - (now - bucket[0])) + 1
+        bucket.append(now)
+    return None
+
+
+def _client_ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
 
 
 class ScanRequest(BaseModel):
@@ -35,10 +71,18 @@ class ScanRequest(BaseModel):
     subject: str = ""
     sender: str = ""
     consent_reputation: bool = False
-    consent_ai: bool = False  # accepted but ignored: AI is OFF in the MVP
+    consent_ai: bool = False  # opt-in per scan; default off
 
 
-def _public_report(scan_id: str, result, input_type: str, provider_results: list) -> dict:
+def _rescore(result) -> None:
+    points, per_cat = _score(result.findings)
+    result.risk_points = points
+    result.category_points = per_cat
+    result.verdict = _verdict(points, result.coverage_percent, result.findings)
+
+
+def _public_report(scan_id: str, result, input_type: str, provider_results: list,
+                   ai_block: dict, domain_intel: list) -> dict:
     return {
         "scan_id": scan_id,
         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -56,20 +100,47 @@ def _public_report(scan_id: str, result, input_type: str, provider_results: list
         "attachments": result.attachments,
         "headers": result.headers,
         "provider_results": provider_results,
+        "domain_intel": domain_intel,
         "limitations": result.limitations,
         "recommendations": result.recommendations,
-        "ai": {"enabled": False, "note": "AI-assisted analysis is OFF in this MVP; "
-               "all findings are deterministic rules."},
+        "ai": ai_block,
     }
+
+
+def _finish_scan(result, input_type: str, body_text: str,
+                 consent_reputation: bool, consent_ai: bool) -> dict:
+    provider_results = enrich(result, consent_reputation)
+    sender_domain = ""
+    if "@" in (result.sender or ""):
+        sender_domain = result.sender.split("@")[-1].strip().lower()
+    domain_intel = analyse_domains(result, consent_reputation, sender_domain)
+    ai_block = analyse_with_ai(result, body_text, consent_ai)
+    _rescore(result)
+    report = _public_report("", result, input_type, provider_results,
+                            ai_block, domain_intel)
+    scan_id = store.save(report, input_type)
+    report["scan_id"] = scan_id
+    with store.connect() as conn:
+        conn.execute("UPDATE scans SET report_json=? WHERE id=?",
+                     (json.dumps(report), scan_id))
+        conn.commit()
+    return {"scan_id": scan_id, "status": "completed", **report}
 
 
 @app.get("/healthz")
 def healthz():
-    return {"status": "ok", "service": "phishguard-ai", "rule_version": RULE_VERSION}
+    return {"status": "ok", "service": "phishguard-ai", "rule_version": RULE_VERSION,
+            "ai_configured": bool(os.environ.get("OPENROUTER_API_KEY"))}
 
 
 @app.post("/api/v1/scans", status_code=202)
 async def create_scan(request: Request):
+    wait = _check_rate_limit(_client_ip(request))
+    if wait is not None:
+        raise HTTPException(429, f"Rate limit: {RATE_LIMIT_MAX} scans per "
+                                 f"{RATE_LIMIT_WINDOW // 60} minutes. "
+                                 f"Retry in ~{wait}s.",
+                            headers={"Retry-After": str(wait)})
     content_type = request.headers.get("content-type", "")
     if "multipart/form-data" in content_type:
         form = await request.form()
@@ -80,16 +151,10 @@ async def create_scan(request: Request):
         if len(raw) > MAX_UPLOAD_BYTES:
             raise HTTPException(413, "File exceeds the 5 MB limit.")
         consent = str(form.get("consent_reputation", "false")).lower() in ("true", "1", "yes")
+        consent_ai = str(form.get("consent_ai", "false")).lower() in ("true", "1", "yes")
         result = scan_email("eml", raw_bytes=raw)
-        provider_results = enrich(result, consent)
-        report = _public_report("", result, "eml", provider_results)
-        scan_id = store.save(report, "eml")
-        report["scan_id"] = scan_id
-        with store.connect() as conn:
-            conn.execute("UPDATE scans SET report_json=? WHERE id=?",
-                         (__import__("json").dumps(report), scan_id))
-            conn.commit()
-        return {"scan_id": scan_id, "status": "completed", **report}
+        body_text = raw.decode("utf-8", "replace")
+        return _finish_scan(result, "eml", body_text, consent, consent_ai)
 
     body = await request.json()
     try:
@@ -100,16 +165,8 @@ async def create_scan(request: Request):
         raise HTTPException(413, "Content exceeds the 5 MB limit.")
     result = scan_email(req.input_type, content=req.content,
                         subject_hint=req.subject, sender_hint=req.sender)
-    provider_results = enrich(result, req.consent_reputation)
-    report = _public_report("", result, req.input_type, provider_results)
-    scan_id = store.save(report, req.input_type)
-    report["scan_id"] = scan_id
-    import json
-    with store.connect() as conn:
-        conn.execute("UPDATE scans SET report_json=? WHERE id=?",
-                     (json.dumps(report), scan_id))
-        conn.commit()
-    return {"scan_id": scan_id, "status": "completed", **report}
+    return _finish_scan(result, req.input_type, req.content,
+                        req.consent_reputation, req.consent_ai)
 
 
 @app.get("/api/v1/scans/{scan_id}")
