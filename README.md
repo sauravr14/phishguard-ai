@@ -2,9 +2,8 @@
 
 ## 🔗 Live links
 
-- **Try it now (live app): https://mechanism-openings-constraint-trademarks.trycloudflare.com** — backend on Saurav's GCP VPS, served through a Cloudflare tunnel. Paste an email body, raw source, or upload an EML file and get a verdict with evidence.
-- **Backend API (same host):** `https://mechanism-openings-constraint-trademarks.trycloudflare.com/healthz` — `{"status":"ok","rule_version":"1.2.0","ai_configured":true}`
-- **Vercel frontend:** not live yet — deployment is blocked by a Vercel team-scope 403 (`manrisky73-gmailcoms-projects`: "You must re-authenticate to this scope"). The Vercel-ready files are in `vercel/` (synced with the v1.2 frontend, API rewrites point at the GCP backend); redeploy once team access is re-authorised. The tunnel link above is the working public link meanwhile, but note it changes when the tunnel restarts — see `PUBLIC_URL.txt` for the current one.
+- **Try it now (live demo): https://phishguard-ai-virid-omega.vercel.app/** — Vercel frontend, backed by the GCP backend below. Paste an email body, raw source, or upload an EML file and get a verdict with evidence.
+- **Backend API (GCP VPS, Cloudflare tunnel): https://mechanism-openings-constraint-trademarks.trycloudflare.com** — `…/healthz` returns `{"status":"ok","rule_version":"1.2.0","ai_configured":true}`. Note the tunnel URL changes when the tunnel restarts — see `PUBLIC_URL.txt` for the current one.
 - **GitHub:** https://github.com/sauravr14/phishguard-ai
 
 ## What it does
@@ -194,8 +193,10 @@ docker logs phishguard-tunnel    # current https://*.trycloudflare.com URL
 
 Server-side `.env` (never committed) holds `OPENROUTER_API_KEY` for the
 opt-in AI. The tunnel URL changes when the tunnel restarts — update
-`PUBLIC_URL.txt` after redeploy. Vercel frontend: blocked, team-scope
-403 (see "Live links" above); `vercel/` holds the ready files.
+`PUBLIC_URL.txt` after redeploy. Vercel frontend is live at
+https://phishguard-ai-virid-omega.vercel.app/ (project `phishguard-ai`,
+team `manrisky73-gmailcoms-projects`, root directory `vercel/`); its
+`/api/*` and `/healthz` rewrites point at the GCP backend.
 
 ## Layout
 

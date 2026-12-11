@@ -1,1 +1,2 @@
-https://mechanism-openings-constraint-trademarks.trycloudflare.com
+Live demo (Vercel): https://phishguard-ai-virid-omega.vercel.app/
+Backend (GCP VPS, Cloudflare tunnel): https://mechanism-openings-constraint-trademarks.trycloudflare.com
