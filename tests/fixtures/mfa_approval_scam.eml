@@ -1,0 +1,19 @@
+From: Microsoft 365 Security <security@ms365-alerts.xyz>
+To: user@example.com
+Subject: Unusual sign-in blocked - approve this request
+Message-ID: <mfa-202@ms365-alerts.xyz>
+Date: Fri, 11 Dec 2026 09:00:00 +0530
+Received: from mail.ms365-alerts.xyz (203.0.113.11) by mx.example.com
+Content-Type: text/plain; charset="utf-8"
+
+Hello,
+
+We blocked an unusual sign-in to your Microsoft 365 account from a new
+location. Approve this request to confirm it was you.
+
+Tap Approve now, then sign in to review this attempt:
+https://ms365-alerts.xyz/approve
+
+If this was not you, deny this request immediately.
+
+Microsoft 365 Security

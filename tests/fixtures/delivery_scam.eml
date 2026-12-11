@@ -1,0 +1,19 @@
+From: DHL Express <delivery@dhl-parcel.top>
+To: user@example.com
+Subject: Your parcel could not be delivered - reschedule now
+Message-ID: <dlv-303@dhl-parcel.top>
+Date: Fri, 11 Dec 2026 09:00:00 +0530
+Received: from mail.dhl-parcel.top (203.0.113.12) by mx.example.com
+Content-Type: text/plain; charset="utf-8"
+
+Hello,
+
+Your parcel could not be delivered. Act now to reschedule your delivery
+and avoid it being returned.
+
+Please pay now to cover the redelivery fee and reschedule your delivery:
+https://dhl-parcel.top/reschedule
+
+Tracking number: DHLTOP991204
+
+DHL Express Delivery Team

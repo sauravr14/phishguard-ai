@@ -2,6 +2,7 @@
 import os
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -14,6 +15,20 @@ os.environ["PHISHGUARD_DB"] = os.path.join(_tmp, "test.db")
 from app.main import app  # noqa: E402
 
 client = TestClient(app, raise_server_exceptions=False)
+
+
+def _wait_complete(scan_id: str, timeout: float = 15.0) -> dict:
+    """Poll GET until the background enrichment marks the scan complete."""
+    deadline = time.time() + timeout
+    last = None
+    while time.time() < deadline:
+        r = client.get(f"/api/v1/scans/{scan_id}")
+        assert r.status_code == 200, r.text
+        last = r.json()
+        if last.get("status") == "complete":
+            return last
+        time.sleep(0.1)
+    raise AssertionError(f"scan {scan_id} never completed: {last}")
 
 
 def test_healthz():
@@ -33,9 +48,16 @@ def test_body_scan_and_retrieve_and_delete():
     assert r.status_code == 202, r.text
     data = r.json()
     assert data["scan_id"]
+    # POST returns fast with the rules-only verdict; enrichment completes
+    # in the background.
+    assert data["status"] == "preliminary"
     assert data["verdict"] in ("Suspicious", "High risk", "Likely phishing")
     assert data["coverage_percent"] > 0
     assert data["ai"]["enabled"] is False
+
+    data = _wait_complete(data["scan_id"])
+    assert data["status"] == "complete"
+    assert data["verdict"] in ("Suspicious", "High risk", "Likely phishing")
 
     got = client.get(f"/api/v1/scans/{data['scan_id']}")
     assert got.status_code == 200
@@ -60,7 +82,10 @@ def test_eml_upload():
         r = client.post("/api/v1/scans", files={"file": ("test.eml", fh, "message/rfc822")},
                         data={"consent_reputation": "false"})
     assert r.status_code == 202, r.text
-    assert r.json()["verdict"] == "Low observed risk"
+    assert r.json()["status"] == "preliminary"
+    data = _wait_complete(r.json()["scan_id"])
+    assert data["status"] == "complete"
+    assert data["verdict"] == "Low observed risk"
 
 
 def test_unknown_scan_404():
@@ -84,7 +109,8 @@ def test_enrichment_off_by_default_reports_not_run():
         "input_type": "body", "content": "See https://example.com/x",
         "consent_reputation": False})
     assert r.status_code == 202
-    providers = {p["provider"]: p["status"] for p in r.json()["provider_results"]}
+    data = _wait_complete(r.json()["scan_id"])
+    providers = {p["provider"]: p["status"] for p in data["provider_results"]}
     assert providers.get("URLhaus") == "not_run"
 
 
@@ -94,10 +120,52 @@ def test_ai_consent_without_key_degrades_to_rules_only(monkeypatch):
         "input_type": "body", "content": "Hello, weekly digest here.",
         "consent_reputation": False, "consent_ai": True})
     assert r.status_code == 202, r.text
-    ai = r.json()["ai"]
+    # Preliminary: AI is pending, not yet decided.
+    assert r.json()["ai"]["status"] == "pending"
+    data = _wait_complete(r.json()["scan_id"])
+    ai = data["ai"]
     assert ai["enabled"] is True
     assert ai["status"] == "unavailable"
     assert ai["points_added"] == 0
+
+
+def test_preliminary_reports_pending_enrichment_then_completes(monkeypatch):
+    """POST returns fast with status preliminary and pending AI/providers;
+    polling upgrades the same scan to complete."""
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    r = client.post("/api/v1/scans", json={
+        "input_type": "body", "content": "See https://example.com/x",
+        "consent_reputation": True, "consent_ai": True})
+    assert r.status_code == 202, r.text
+    first = r.json()
+    assert first["status"] == "preliminary"
+    assert first["ai"]["status"] == "pending"
+    assert {p["provider"]: p["status"] for p in first["provider_results"]} == {
+        "URLhaus": "pending", "ThreatFox": "pending"}
+    data = _wait_complete(first["scan_id"])
+    assert data["status"] == "complete"
+    # Verdict is set by the rules up front and must not disappear.
+    assert data["verdict"] == first["verdict"]
+
+
+def test_background_enrichment_failure_still_completes(monkeypatch):
+    """If the background step throws, the scan must still land on
+    complete (rules-only) — never stuck on preliminary."""
+    import app.main as main_mod
+
+    def boom(*a, **k):
+        raise RuntimeError("provider exploded")
+
+    monkeypatch.setattr(main_mod, "enrich", boom)
+    r = client.post("/api/v1/scans", json={
+        "input_type": "body", "content": "Hello, weekly digest here.",
+        "consent_reputation": True, "consent_ai": False})
+    assert r.status_code == 202, r.text
+    data = _wait_complete(r.json()["scan_id"])
+    assert data["status"] == "complete"
+    assert data["verdict"] == "Low observed risk"
+    assert any("Background enrichment failed" in lim
+               for lim in data["limitations"])
 
 
 def test_domain_intel_present_in_report():
@@ -107,7 +175,9 @@ def test_domain_intel_present_in_report():
         "sender": "support@micros0ft-secure.xyz",
         "consent_reputation": False})
     assert r.status_code == 202
-    data = r.json()
+    # Lookalike records are local, so they are already in the preliminary
+    # report; the completed report must keep them.
+    data = _wait_complete(r.json()["scan_id"])
     assert "domain_intel" in data
     assert any(d["domain"] == "micros0ft-secure.xyz" for d in data["domain_intel"])
     assert any(lk["rule_id"] == "DOM-04"

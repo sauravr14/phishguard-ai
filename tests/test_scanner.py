@@ -127,3 +127,72 @@ def test_no_urls_no_crash_and_no_false_url_findings():
     r = scan_email("body", content="Hello, no links here at all.")
     assert not any(f.rule_id.startswith("URL-0") and f.status == "detected"
                    for f in r.findings if f.rule_id != "URL-00")
+
+
+# ---- v1.2: real-world pattern types (synthetic fixtures, own wording) ----
+# Each fixture must fire its new rule AND land High / Likely phishing when
+# the pattern is combined with the usual supporting signals (urgency,
+# credential request, suspicious sender domain, auth gaps).
+
+def _fixture_verdict(name, rule_id):
+    r = scan_email("eml", raw_bytes=_load(name))
+    ids = {f.rule_id for f in r.findings if f.status in ("detected", "failed")}
+    assert rule_id in ids, f"{rule_id} missing; fired: {sorted(ids)}"
+    assert r.verdict in ("High risk", "Likely phishing"), \
+        f"{name}: {r.verdict} at {r.risk_points} pts"
+    return r
+
+
+def test_password_expiry_scam():
+    _fixture_verdict("password_expiry_scam.eml", "SOC-07")
+
+
+def test_mfa_approval_scam():
+    _fixture_verdict("mfa_approval_scam.eml", "SOC-08")
+
+
+def test_delivery_scam():
+    _fixture_verdict("delivery_scam.eml", "SOC-09")
+
+
+def test_payroll_scam():
+    _fixture_verdict("payroll_scam.eml", "SOC-10")
+
+
+def test_docshare_scam():
+    _fixture_verdict("docshare_scam.eml", "SOC-11")
+
+
+def test_qr_code_scam():
+    r = _fixture_verdict("qr_code_scam.eml", "SOC-12")
+    # A QR lure carries no clickable link, so the URL module must not invent one.
+    assert not any(ioc["type"] == "url" for ioc in r.iocs)
+
+
+def test_voicemail_scam():
+    _fixture_verdict("voicemail_scam.eml", "SOC-13")
+
+
+def test_tax_refund_scam():
+    _fixture_verdict("tax_refund_scam.eml", "SOC-14")
+
+
+def test_calendar_invite_scam():
+    _fixture_verdict("calendar_invite_scam.eml", "SOC-15")
+
+
+def test_legit_voicemail_and_invite_and_qr_ticket_stay_low():
+    """Balance check: the same words in ordinary legitimate mail must not
+    push it out of Low on their own."""
+    for content in (
+        "Hi, you have a new voicemail from John (0:32). Call him back at "
+        "the office number when you get a chance.",
+        "You have been invited to a meeting: Sprint planning, Friday 10am "
+        "in Room 4. See you there.",
+        "Your event ticket is confirmed. Your QR code is attached - show "
+        "it at the gate for entry.",
+    ):
+        r = scan_email("body", content=content)
+        assert r.verdict == "Low observed risk", (content[:40], r.verdict,
+                                                  r.risk_points)
+        assert r.risk_points < 20

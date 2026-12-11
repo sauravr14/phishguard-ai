@@ -1,0 +1,28 @@
+From: Voice Mail System <voicemail@cloudphone-notify.top>
+To: user@example.com
+Subject: New voicemail from +1 (312) 555-0148 (0:42)
+Reply-To: listen@voicemail-playback.com
+Message-ID: <vm-707@cloudphone-notify.top>
+Date: Fri, 11 Dec 2026 09:00:00 +0530
+Received: from mail.cloudphone-notify.top (203.0.113.16) by mx.example.com
+Content-Type: multipart/mixed; boundary="BOUNDARY"
+
+--BOUNDARY
+Content-Type: text/plain; charset="utf-8"
+
+Hello,
+
+You have received a new voice message. Open the attached PDF to listen to
+your voicemail - scan to play your message. Sign in to listen within
+24 hours or the message will be deleted.
+
+Voice Mail System
+
+--BOUNDARY
+Content-Type: application/pdf; name="voicemail.pdf"
+Content-Disposition: attachment; filename="voicemail.pdf"
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjQKJeLjz9MKMSAwIG9iago8PC9UeXBlIC9DYXRhbG9nPj4KZW5kb2JqCgo=
+
+--BOUNDARY--

@@ -79,6 +79,17 @@ input[type=file]{color:var(--muted)}
 .samples button:hover{color:var(--text);border-color:var(--accent)}
 #status{color:var(--muted);font-size:.9rem;margin-left:10px}
 .hidden{display:none!important}
+/* preliminary banner */
+.prelim-banner{display:flex;gap:10px;align-items:center;background:#12233f;
+  border:1px solid #2b4a73;border-radius:10px;padding:10px 14px;margin:0 0 14px;
+  font-size:.92rem;color:var(--muted)}
+.prelim-banner .spin{width:16px;height:16px;flex:0 0 16px;border-radius:50%;
+  border:2px solid var(--accent-dim);border-top-color:var(--accent);
+  animation:spin .9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.prelim-tag{display:inline-block;font-size:.72rem;font-weight:800;letter-spacing:.06em;
+  text-transform:uppercase;color:var(--accent);background:rgba(56,189,248,.12);
+  padding:3px 10px;border-radius:999px;margin-left:8px;vertical-align:middle}
 /* progress */
 .progress{margin:14px 0 4px}
 .progress .bar{height:8px;background:var(--surface2);border-radius:999px;overflow:hidden}
@@ -206,6 +217,9 @@ footer{color:var(--faint);font-size:.83rem;text-align:center;margin-top:26px}
     <button onclick="loadSample('phish')">Phishing · credential theft</button>
     <button onclick="loadSample('legit')">Legit · newsletter</button>
     <button onclick="loadSample('invoice')">Scam · fake invoice</button>
+    <button onclick="loadSample('mfa')">MFA · fake sign-in approval</button>
+    <button onclick="loadSample('delivery')">Scam · missed parcel delivery</button>
+    <button onclick="loadSample('expiry')">Phishing · password expires</button>
   </div>
   <div id="pane-body">
     <label for="subject">Subject <span class="muted">(optional)</span></label>
@@ -254,7 +268,7 @@ footer{color:var(--faint);font-size:.83rem;text-align:center;margin-top:26px}
     <li><b>URLs &amp; domains:</b> misleading link text, shorteners, suspicious TLDs, IP-literal and punycode domains, typosquat / lookalike brands, homoglyphs.</li>
     <li><b>Domain age (RDAP, opt-in):</b> domains registered &lt;30 days are a strong signal, &lt;90 days moderate.</li>
     <li><b>Attachments:</b> SHA-256, risky types, extension/content mismatch, double extensions.</li>
-    <li><b>Social engineering:</b> urgency, credential/OTP requests, payment diversion, impersonation, invoice/job/BEC patterns.</li>
+    <li><b>Social engineering:</b> urgency, credential/OTP requests, payment diversion, impersonation, invoice/job/BEC patterns — plus v1.2 real-world types: password expiry, MFA sign-in approval push, missed-delivery, HR/payroll/direct-deposit, shared-document/e-signature, QR-code (quishing), voicemail, tax-refund, and calendar-invite lures.</li>
     <li><b>AI second opinion (opt-in):</b> a free model reviews redacted excerpts; its evidence is verified against the source text.</li>
     <li><b>Scoring:</b> auth 20 · malicious URL 25 · impersonation 15 · social engineering 25 · attachment 15 · domain 15 · AI 10. Thresholds: Suspicious 20 · High 40 · Likely phishing 65.</li>
   </ul>
@@ -279,7 +293,16 @@ const SAMPLES={
     body:'Hello,\n\nHere is your weekly digest of technology news. This week we cover open-source releases, cloud security updates, and a guide to KQL queries.\n\nRead more on our website: https://example-news.com/digest/december-2026\n\nThanks,\nThe Digest Team'},
   invoice:{subject:'Overdue invoice - update payment details immediately',
     sender:'billing@invoices-pay.top',
-    body:'Hello,\n\nYour invoice is overdue. Please update your bank details and make the payment immediately via wire transfer to the new account. The invoice is attached. Act now, this is urgent.\n\nRegards,\nAccounts Team'}
+    body:'Hello,\n\nYour invoice is overdue. Please update your bank details and make the payment immediately via wire transfer to the new account. The invoice is attached. Act now, this is urgent.\n\nRegards,\nAccounts Team'},
+  mfa:{subject:'Unusual sign-in blocked - approve this request',
+    sender:'security@ms365-alerts.xyz',
+    body:'Hello,\n\nWe blocked an unusual sign-in to your Microsoft 365 account from a new location. Approve this request to confirm it was you.\n\nTap Approve now, then sign in to review this attempt: https://ms365-alerts.xyz/approve\n\nIf this was not you, deny this request immediately.\n\nMicrosoft 365 Security'},
+  delivery:{subject:'Your parcel could not be delivered - reschedule now',
+    sender:'delivery@dhl-parcel.top',
+    body:'Hello,\n\nYour parcel could not be delivered. Act now to reschedule your delivery and avoid it being returned.\n\nPlease pay now to cover the redelivery fee: https://dhl-parcel.top/reschedule\n\nTracking number: DHLTOP991204\n\nDHL Express Delivery Team'},
+  expiry:{subject:'Your password expires in 24 hours',
+    sender:'helpdesk@micros0ft-support.top',
+    body:'Hello,\n\nYour Microsoft password will expire in 24 hours. Act immediately to keep your current password.\n\nClick here to sign in and verify your password: https://micros0ft-support.top/keep-password\n\nIf you do not verify your password now, your account will be locked.\n\nIT Helpdesk'}
 };
 function loadSample(k){const s=SAMPLES[k];if(!s)return;showTab('body');
   $('subject').value=s.subject;$('sender').value=s.sender;$('body').value=s.body;
@@ -325,9 +348,39 @@ async function scan(){
     if(!res.ok){const t=await res.text();
       st.textContent=res.status===429?'Rate limit hit — wait a few minutes and retry.':'Error: '+t.slice(0,200);
       stopProgress();btn.disabled=false;return;}
-    const r=await res.json();stopProgress();showResult(r);saveHistory(r);st.textContent='';
+    const r=await res.json();stopProgress();
+    if(r.status==='preliminary'){
+      /* Rules finished: show the verdict now, then poll for the full report. */
+      showResult(r);
+      st.textContent='Preliminary verdict ready — compiling full report…';
+      pollComplete(r.scan_id);
+    }else{showResult(r);saveHistory(r);st.textContent='';}
   }catch(e){stopProgress();st.textContent='Network error: '+e.message;}
   btn.disabled=false;
+}
+
+/* ---- poll for the completed report (preliminary -> complete) ---- */
+let pollTimer=null,pollCount=0;
+function pollComplete(id){
+  if(pollTimer)clearInterval(pollTimer);pollCount=0;
+  pollTimer=setInterval(async()=>{
+    pollCount++;
+    try{
+      const res=await fetch('/api/v1/scans/'+encodeURIComponent(id));
+      if(!res.ok){clearInterval(pollTimer);
+        $('status').textContent='Full report unavailable — the preliminary verdict above stands.';return;}
+      const r=await res.json();
+      if(r.status==='complete'){
+        clearInterval(pollTimer);showResult(r);saveHistory(r);
+        $('status').textContent='Full report ready.';
+        setTimeout(()=>{$('status').textContent='';},4000);
+      }else if(pollCount>90){
+        clearInterval(pollTimer);
+        $('status').textContent='Full report is taking longer than usual — refresh the page to check.';
+      }
+    }catch(e){clearInterval(pollTimer);
+      $('status').textContent='Could not fetch the full report — the preliminary verdict above stands.';}
+  },1000);
 }
 
 /* ---- result rendering ---- */
@@ -359,6 +412,7 @@ function findingHTML(f){
 }
 function showResult(r){
   const el=$('result');el.classList.remove('hidden');
+  const prelim=r.status==='preliminary';
   const groups={};for(const f of r.findings){(groups[f.category]=groups[f.category]||[]).push(f);}
   const reportURL=location.origin+'/api/v1/scans/'+encodeURIComponent(r.scan_id);
   const ai=r.ai||{};
@@ -371,14 +425,17 @@ function showResult(r){
         <p class="muted">${esc(ai.explanation||'')}</p>
         ${ai.evidence&&ai.evidence.length?`<p class="small"><b>Verified evidence:</b></p><ul class="clean">${ai.evidence.map(e=>`<li>“${esc(e)}”</li>`).join('')}</ul>`:''}
         ${ai.recommendations&&ai.recommendations.length?`<p class="small"><b>AI suggests:</b></p><ul class="clean">${ai.recommendations.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}`
+      :ai.status==='pending'
+      ?`<p class="muted">AI analysis is running in the background — this section updates when it finishes.</p>`
       :`<p class="muted">AI analysis unavailable: ${esc(ai.note||'no detail')}. The scan above is rules-only.</p>`}
     <p class="muted small">${esc(ai.note||'')}</p></div>`
     :`<h3>AI analysis</h3><p class="muted">Not requested for this scan. Tick “AI analysis” before scanning to get a free-model second opinion on redacted excerpts.</p>`;
   const intel=(r.domain_intel||[]).filter(d=>d.lookalike.length||(d.rdap&&d.rdap.status==='ok'));
   el.innerHTML=`
+  ${prelim?`<div class="prelim-banner"><span class="spin"></span><span><b>Preliminary — full report compiling</b><br><span class="small">Rules verdict below. Domain age, reputation and AI sections appear when ready.</span></span></div>`:''}
   <div class="verdict-head">${ringSVG(r.risk_points,r.verdict)}
     <div class="verdict-txt">
-      <span class="pill ${VCLASS[r.verdict]||'p-insuf'}">${esc(r.verdict)}</span>
+      <span class="pill ${VCLASS[r.verdict]||'p-insuf'}">${esc(r.verdict)}</span>${prelim?'<span class="prelim-tag">Preliminary</span>':''}
       <p class="meta"><strong>Coverage:</strong> ${r.coverage_percent}% of applicable checks ·
       <strong>Rules:</strong> ${esc(r.rule_version)}<br>
       Scan ID: <code>${esc(r.scan_id)}</code> · ${esc(r.created_at||'')}</p>
@@ -387,11 +444,12 @@ function showResult(r){
   </div>
   <div class="actions">
     <button class="btn ghost" onclick="copyText('${reportURL}',this)">Copy report link</button>
-    <a class="btn ghost" style="text-decoration:none" href="/api/v1/scans/${esc(r.scan_id)}/report" download>Download JSON</a>
-    <a class="btn ghost" style="text-decoration:none" href="/api/v1/scans/${esc(r.scan_id)}/report.pdf" download>Download PDF</a>
+    ${prelim?'':`<a class="btn ghost" style="text-decoration:none" href="/api/v1/scans/${esc(r.scan_id)}/report" download>Download JSON</a>
+    <a class="btn ghost" style="text-decoration:none" href="/api/v1/scans/${esc(r.scan_id)}/report.pdf" download>Download PDF</a>`}
     <button class="btn danger" onclick="delScan('${esc(r.scan_id)}')">Delete this scan</button>
   </div>
-  <p class="muted small">Shareable report link (valid 24h): <code>${esc(reportURL)}</code></p>
+  ${prelim?'<p class="muted small">JSON / PDF export unlocks when the full report is ready.</p>'
+    :`<p class="muted small">Shareable report link (valid 24h): <code>${esc(reportURL)}</code></p>`}
   <h3>Findings by module</h3>
   ${Object.keys(groups).length?Object.entries(groups).map(([cat,fs])=>
     `<h4>${esc(CATS[cat]||cat)} — ${fs.reduce((a,f)=>a+f.points,0)} pts</h4>`+
@@ -401,6 +459,7 @@ function showResult(r){
     ${d.rdap&&d.rdap.status==='ok'?`<p>Registered ${d.rdap.age_days} day(s) ago${d.rdap.registrar?` via ${esc(d.rdap.registrar)}`:''}.</p>`
       :d.rdap?`<p>RDAP: ${esc(d.rdap.status)} — ${esc(d.rdap.detail||'')}</p>`:''}
     ${d.lookalike.map(l=>`<p>⚠ ${esc(l.title)} (+${l.points} pts)</p>`).join('')}</div>`).join(''):''}
+  ${prelim?'<p class="muted small">Domain-age (RDAP) checks are still compiling — this section updates when they finish.</p>':''}
   ${aiHTML}
   <h3>Indicators <span class="muted small">— defanged, inert, do not click</span></h3>
   <div class="chips">${r.iocs.length?r.iocs.map(i=>

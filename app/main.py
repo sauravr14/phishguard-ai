@@ -8,6 +8,15 @@ Endpoints:
   GET  /api/v1/scans/{id}/report.pdf    PDF download
   DELETE /api/v1/scans/{id}
 
+Scan flow (v1.2): POST runs the deterministic rules synchronously and
+returns immediately with status "preliminary" and the rules-only verdict.
+Enrichment (URLhaus/ThreatFox, RDAP domain age, opt-in AI) then runs in a
+background thread and upgrades the stored report to status "complete";
+clients poll GET /api/v1/scans/{id} (~1s) until then. If the background
+step fails, the scan is still marked "complete" as rules-only — a scan is
+never left stuck on preliminary, and no final verdict is shown before the
+rules finish (they always finish synchronously first).
+
 Rate limiting: 30 scans per IP per 10 minutes (in-memory, sliding window).
 AI analysis is opt-in per scan (consent_ai) via OpenRouter free models;
 without consent or without a configured key the scan is rules-only.
@@ -36,7 +45,7 @@ MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_BYTES", str(5 * 1024 * 1024)))
 RATE_LIMIT_WINDOW = int(os.environ.get("RATE_LIMIT_WINDOW_SECONDS", "600"))
 RATE_LIMIT_MAX = int(os.environ.get("RATE_LIMIT_MAX_REQUESTS", "30"))
 
-app = FastAPI(title="PhishGuard AI", version="1.1.0",
+app = FastAPI(title="PhishGuard AI", version="1.2.0",
               description="Explainable email threat investigation. "
                           "Deterministic rules first; opt-in AI via OpenRouter "
                           "free models, RDAP domain age and lookalike checks.")
@@ -82,10 +91,12 @@ def _rescore(result) -> None:
 
 
 def _public_report(scan_id: str, result, input_type: str, provider_results: list,
-                   ai_block: dict, domain_intel: list) -> dict:
+                   ai_block: dict, domain_intel: list, status: str = "complete",
+                   created_at: str | None = None) -> dict:
     return {
         "scan_id": scan_id,
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "status": status,
+        "created_at": created_at or datetime.now(timezone.utc).isoformat(),
         "input_type": input_type,
         "subject": result.subject,
         "sender": result.sender,
@@ -107,24 +118,96 @@ def _public_report(scan_id: str, result, input_type: str, provider_results: list
     }
 
 
-def _finish_scan(result, input_type: str, body_text: str,
-                 consent_reputation: bool, consent_ai: bool) -> dict:
-    provider_results = enrich(result, consent_reputation)
-    sender_domain = ""
+def _ai_not_requested_block() -> dict:
+    return {"enabled": False, "status": "not_run", "model": None,
+            "category": None, "confidence": None, "explanation": None,
+            "evidence": [], "recommendations": [], "points_added": 0,
+            "note": "AI analysis was not requested for this scan."}
+
+
+def _ai_pending_block() -> dict:
+    block = _ai_not_requested_block()
+    block.update({"enabled": True, "status": "pending",
+                  "note": "AI analysis is running in the background; this "
+                          "report updates when it finishes."})
+    return block
+
+
+def _providers_not_run() -> list:
+    return [{"provider": "URLhaus", "status": "not_run",
+             "detail": "Reputation checks were not consented to."},
+            {"provider": "ThreatFox", "status": "not_run",
+             "detail": "Reputation checks were not consented to."}]
+
+
+def _providers_pending() -> list:
+    return [{"provider": "URLhaus", "status": "pending",
+             "detail": "Reputation check running in the background."},
+            {"provider": "ThreatFox", "status": "pending",
+             "detail": "Reputation check running in the background."}]
+
+
+def _sender_domain(result) -> str:
     if "@" in (result.sender or ""):
-        sender_domain = result.sender.split("@")[-1].strip().lower()
-    domain_intel = analyse_domains(result, consent_reputation, sender_domain)
-    ai_block = analyse_with_ai(result, body_text, consent_ai)
-    _rescore(result)
+        return result.sender.split("@")[-1].strip().lower()
+    return ""
+
+
+def _build_preliminary(result, input_type: str,
+                       consent_reputation: bool, consent_ai: bool) -> dict:
+    """Rules-only report, saved immediately. Local lookalike records are
+    included (no network, instant); RDAP / providers / AI are pending."""
+    domain_intel = analyse_domains(result, False, _sender_domain(result))
+    ai_block = _ai_pending_block() if consent_ai else _ai_not_requested_block()
+    provider_results = (_providers_pending() if consent_reputation
+                        else _providers_not_run())
     report = _public_report("", result, input_type, provider_results,
-                            ai_block, domain_intel)
+                            ai_block, domain_intel, status="preliminary")
     scan_id = store.save(report, input_type)
     report["scan_id"] = scan_id
-    with store.connect() as conn:
-        conn.execute("UPDATE scans SET report_json=? WHERE id=?",
-                     (json.dumps(report), scan_id))
-        conn.commit()
-    return {"scan_id": scan_id, "status": "completed", **report}
+    store.update(scan_id, report)
+    return report
+
+
+def _complete_scan(scan_id: str, result, input_type: str, body_text: str,
+                   consent_reputation: bool, consent_ai: bool,
+                   created_at: str) -> None:
+    """Background enrichment: providers, RDAP, opt-in AI, then re-score and
+    upgrade the stored report to "complete". Never raises and never leaves
+    a scan on preliminary: any failure degrades to a complete rules-only
+    report with the failure noted."""
+    try:
+        provider_results = enrich(result, consent_reputation)
+        domain_intel = analyse_domains(result, consent_reputation,
+                                       _sender_domain(result))
+        ai_block = analyse_with_ai(result, body_text, consent_ai)
+        _rescore(result)
+        report = _public_report(scan_id, result, input_type, provider_results,
+                                ai_block, domain_intel, status="complete",
+                                created_at=created_at)
+    except Exception as exc:  # fallback: complete, rules-only, failure noted
+        result.limitations.append(
+            "Background enrichment failed (" + type(exc).__name__ + "); "
+            "this report is rules-only.")
+        _rescore(result)
+        domain_intel = analyse_domains(result, False, _sender_domain(result))
+        ai_block = _ai_not_requested_block()
+        ai_block.update({"enabled": bool(consent_ai), "status": "unavailable",
+                         "note": "Background enrichment failed; scan is "
+                                 "rules-only."})
+        report = _public_report(scan_id, result, input_type,
+                                _providers_not_run(), ai_block, domain_intel,
+                                status="complete", created_at=created_at)
+    store.update(scan_id, report)
+
+
+def _start_completion(scan_id: str, result, input_type: str, body_text: str,
+                      consent_reputation: bool, consent_ai: bool,
+                      created_at: str) -> None:
+    threading.Thread(target=_complete_scan,
+                     args=(scan_id, result, input_type, body_text,
+                           consent_reputation, consent_ai, created_at),
+                     daemon=True).start()
 
 
 @app.get("/healthz")
@@ -154,7 +237,10 @@ async def create_scan(request: Request):
         consent_ai = str(form.get("consent_ai", "false")).lower() in ("true", "1", "yes")
         result = scan_email("eml", raw_bytes=raw)
         body_text = raw.decode("utf-8", "replace")
-        return _finish_scan(result, "eml", body_text, consent, consent_ai)
+        report = _build_preliminary(result, "eml", consent, consent_ai)
+        _start_completion(report["scan_id"], result, "eml", body_text,
+                          consent, consent_ai, report["created_at"])
+        return report
 
     body = await request.json()
     try:
@@ -165,8 +251,12 @@ async def create_scan(request: Request):
         raise HTTPException(413, "Content exceeds the 5 MB limit.")
     result = scan_email(req.input_type, content=req.content,
                         subject_hint=req.subject, sender_hint=req.sender)
-    return _finish_scan(result, req.input_type, req.content,
-                        req.consent_reputation, req.consent_ai)
+    report = _build_preliminary(result, req.input_type,
+                                req.consent_reputation, req.consent_ai)
+    _start_completion(report["scan_id"], result, req.input_type, req.content,
+                      req.consent_reputation, req.consent_ai,
+                      report["created_at"])
+    return report
 
 
 @app.get("/api/v1/scans/{scan_id}")

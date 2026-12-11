@@ -1,0 +1,21 @@
+From: Contoso Meetings <invites@contoso-meetings.top>
+To: user@example.com
+Subject: Urgent: calendar invite - Quarterly Security Review
+Reply-To: meetings-help@external-meetings.com
+Message-ID: <cal-909@contoso-meetings.top>
+Date: Fri, 11 Dec 2026 09:00:00 +0530
+Received: from mail.contoso-meetings.top (203.0.113.18) by mx.example.com
+Content-Type: text/plain; charset="utf-8"
+
+Hello,
+
+You have been invited to a meeting: Quarterly Security Review.
+
+Accept this calendar invite and join via the link below. You must sign in
+to join the meeting.
+
+Join now: https://contoso-meetings.top/join
+
+This is urgent - the meeting starts in 30 minutes.
+
+Contoso Meetings

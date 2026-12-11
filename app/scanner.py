@@ -15,7 +15,7 @@ from email import policy
 from email.parser import BytesParser
 from urllib.parse import urlparse
 
-RULE_VERSION = "1.1.0"
+RULE_VERSION = "1.2.0"
 MAX_INPUT_BYTES = 5 * 1024 * 1024
 MAX_PARTS = 50
 
@@ -58,7 +58,7 @@ KNOWN_BRANDS = {
     "steam", "irctc", "dhl", "fedex", "ups", "americanexpress", "amex",
     "discover", "stripe", "ledger", "gmail", "outlook", "yahoo",
     "meesho", "ajio", "myntra", "snapdeal", "payu", "ccavenue",
-    "airtel", "jio", "vodafone", "idea", "bsnl",
+    "airtel", "jio", "vodafone", "idea", "bsnl", "docusign",
 }
 # Official domains for the brands above (subset that matters for lookalike
 # checks). A domain that is exactly one of these is legitimate; anything
@@ -107,6 +107,7 @@ OFFICIAL_DOMAINS = {
     "dhl": {"dhl.com"},
     "fedex": {"fedex.com"},
     "stripe": {"stripe.com"},
+    "docusign": {"docusign.com", "docusign.net"},
     "gmail": {"gmail.com"},
     "outlook": {"outlook.com"},
     "yahoo": {"yahoo.com"},
@@ -149,6 +150,86 @@ JOB_SCAM_PATTERNS = [
     r"(earn|make).{0,20}(rs\.?|₹|\$).{0,20}(per day|daily|from home)",
     r"work from home.{0,40}(earn|salary|payment)",
     r"job offer.{0,40}(fee|deposit|payment|investment)",
+]
+
+# v1.2: patterns learned from real-world phishing examples (Hook Security
+# "Phishing Email Examples With Red Flags" — ten patterns — and their
+# QR-code phishing write-up; see README). Each list feeds one SOC rule
+# below. All are deliberately moderate: a legitimate password-expiry
+# notice, delivery update, voicemail alert or calendar invite must stay
+# Low on its own — these only push the verdict when combined with other
+# signals (urgency, credential request, suspicious domain, auth failure).
+PASSWORD_EXPIRY_PATTERNS = [
+    r"password (will )?expire[sd]?",
+    r"your password expires?",
+    r"keep your (current )?password",
+    r"extend your password",
+    r"retain your password",
+    r"password (expiry|expiration)",
+]
+MFA_APPROVAL_PATTERNS = [
+    r"approve (this|the|your|that) (sign-?in|login|log-?in|request|attempt)",
+    r"unusual sign-?in",
+    r"sign-?in (was )?(blocked|denied)",
+    r"tap (approve|allow)",
+    r"approve or deny",
+    r"(multi[- ]factor|mfa|two[- ]factor).{0,50}(re-?enrol|re-?authenticat|expir|set ?up again)",
+    r"did you (just )?(try to )?sign in",
+    r"verify (this|that|the) sign-?in (attempt|request)",
+]
+DELIVERY_PATTERNS = [
+    r"(parcel|package|shipment|delivery) (could not|failed to|was not|was unable to) (be )?deliver",
+    r"delivery (failed|attempt failed|could not be completed)",
+    r"reschedule (your )?(delivery|parcel|shipment|package)",
+    r"pay (a )?(redelivery|delivery) fee",
+    r"missed (a )?(delivery|parcel|package)",
+    r"redelivery fee",
+]
+HR_PAYROLL_PATTERNS = [
+    r"(direct deposit|payroll).{0,40}(update|change|details)",
+    r"update your (direct deposit|payroll)",
+    r"open enrollment (closes|ends|deadline)",
+    r"benefits (enrollment|enrolment).{0,20}(closes|ends|deadline)",
+    r"acknowledge (the )?(updated )?(handbook|policy|policies)",
+    r"salary (account|details|payment).{0,30}(update|change)",
+]
+DOCSHARE_PATTERNS = [
+    r"shared (a )?document with you",
+    r"a document (has been|was) shared",
+    r"review and sign",
+    r"sign (the|this|your) document",
+    r"docusign",
+    r"view (the )?shared (document|file)",
+    r"open the shared (document|file)",
+]
+QR_CODE_PATTERNS = [
+    r"qr ?code",
+    r"scan (this|the|that|a|your) code (to|with|below|and|using)",
+    r"scan to (verify|sign ?in|pay|view|continue|play|listen)",
+]
+VOICEMAIL_PATTERNS = [
+    r"new voicemail",
+    r"you have (a )?new voice ?message",
+    r"listen to (your )?(voicemail|voice message)",
+    r"missed (a )?voicemail",
+    r"voice ?message (attached|waiting|from)",
+    r"play (your )?(voicemail|voice message)",
+]
+TAX_PATTERNS = [
+    r"(income )?tax refund",
+    r"tax (refund|rebate).{0,20}(claim|due|pending|eligible)",
+    r"claim (your )?(tax )?refund",
+    r"\birs\b.{0,30}(refund|payment|owed|due)",
+    r"hmrc.{0,30}(refund|payment|owed)",
+    r"income tax department",
+    r"unpaid (income )?tax",
+]
+CALENDAR_INVITE_PATTERNS = [
+    r"calendar (invite|invitation)",
+    r"you('ve| have) been invited to",
+    r"accept (this|the) (meeting )?invite",
+    r"invitation to (join|attend)",
+    r"you are invited to (a |the )?meeting",
 ]
 
 URL_RE = re.compile(r"https?://[^\s<>'\"()\[\]]+", re.IGNORECASE)
@@ -599,7 +680,10 @@ def _match(patterns, text):
 
 
 def _analyse_content(text: str, sender: str, subject: str, findings: list):
-    low = text or ""
+    # Collapse whitespace first: real mail wraps lines mid-phrase
+    # ("sign in\nto join"), which would otherwise defeat space-joined
+    # patterns. Evidence excerpts come from this normalised text.
+    low = re.sub(r"\s+", " ", text or "")
     # SOC-01 urgency
     hits = _match(URGENCY_PATTERNS, low)
     if hits:
@@ -641,6 +725,66 @@ def _analyse_content(text: str, sender: str, subject: str, findings: list):
                                 "Language matching CEO-fraud, gift-card, or "
                                 "too-good-to-be-true job-offer scams.",
                                 "; ".join(hits[:3]), points=7, mitre="T1566.002"))
+    # v1.2 rules — one per real-world pattern type (see README for sources).
+    # Each is a moderate, stand-alone signal: legitimate mail using the
+    # same words (a real expiry notice, a real delivery update) stays Low.
+    _v12 = [
+        ("SOC-07", PASSWORD_EXPIRY_PATTERNS, "medium", 8,
+         "Password-expiry lure",
+         "Claims the password is about to expire and offers a link to keep "
+         "it. Real expiry notices come from a system you recognise and "
+         "never need a link click to retain a password."),
+        ("SOC-08", MFA_APPROVAL_PATTERNS, "high", 10,
+         "MFA / sign-in approval push (possible MFA fatigue)",
+         "Asks the reader to approve a sign-in or re-enrol MFA, often "
+         "framed as a blocked 'unusual sign-in'. A real block does not "
+         "need approval to stay blocked; approve only prompts you "
+         "triggered yourself, in the app."),
+        ("SOC-09", DELIVERY_PATTERNS, "medium", 8,
+         "Missed-delivery / parcel lure",
+         "Claims a parcel could not be delivered and asks the reader to "
+         "reschedule or pay a fee via a link. Couriers do not collect "
+         "redelivery fees by email link; check tracking on the courier's "
+         "own site."),
+        ("SOC-10", HR_PAYROLL_PATTERNS, "medium", 8,
+         "HR / payroll / direct-deposit lure",
+         "Asks for a bank-detail or direct-deposit change, a handbook "
+         "acknowledgement, or a benefits-enrolment action. Payroll changes "
+         "should always be verified on a known number, never by email."),
+        ("SOC-11", DOCSHARE_PATTERNS, "medium", 8,
+         "Shared-document / e-signature lure",
+         "Claims a document was shared and asks the reader to open or sign "
+         "it. The tell is an unexpected file, or an 'Open' button that "
+         "leads to a sign-in page instead of the file."),
+        ("SOC-12", QR_CODE_PATTERNS, "high", 10,
+         "QR-code lure (possible quishing)",
+         "Asks the reader to scan a QR code to sign in, verify, or pay. "
+         "A QR code is a link you cannot read: it bypasses link filters "
+         "and moves the victim to a phone, outside mail protections. "
+         "Never sign in from a page reached by scanning a code in email."),
+        ("SOC-13", VOICEMAIL_PATTERNS, "medium", 6,
+         "Voicemail lure",
+         "Claims a new voicemail and asks the reader to open an attachment "
+         "or scan a code to listen. A real voicemail needs no QR code and "
+         "plays the way it always does."),
+        ("SOC-14", TAX_PATTERNS, "medium", 8,
+         "Tax / government refund lure",
+         "Claims a tax refund or unpaid tax and asks for bank details or a "
+         "payment. Tax authorities do not issue refunds or collect payment "
+         "through email links."),
+        ("SOC-15", CALENDAR_INVITE_PATTERNS, "medium", 6,
+         "Calendar-invite lure",
+         "An unexpected meeting invite asking the reader to accept or join "
+         "via a link. Routine invites are normal; this matters when the "
+         "sender or the join link is unfamiliar."),
+    ]
+    for rule_id, patterns, severity, pts, title, expl in _v12:
+        hits = _match(patterns, low)
+        if hits:
+            findings.append(Finding(rule_id, "social_engineering", severity,
+                                    "detected", title, expl,
+                                    "; ".join(hits[:3]), points=pts,
+                                    mitre="T1566.002"))
     # SOC-04 impersonation: brand named in text/subject but sender domain unrelated.
     sender_dom = ""
     m = EMAIL_RE.search(sender or "")
