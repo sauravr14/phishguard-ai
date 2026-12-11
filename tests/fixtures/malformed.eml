@@ -1,0 +1,6 @@
+From: Someone
+Subject: Broken message
+Content-Type: multipart/mixed; boundary="MISSING"
+
+This is not a well formed MIME message. It has a boundary that never
+closes and no real structure. Visit https://example.com/ok for details.

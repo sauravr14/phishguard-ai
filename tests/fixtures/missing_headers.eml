@@ -1,0 +1,5 @@
+Subject: Hi there
+Content-Type: text/plain; charset="utf-8"
+
+Just a short note with no From, no Message-ID and no Received headers.
+Nothing suspicious in the text itself, just hello.

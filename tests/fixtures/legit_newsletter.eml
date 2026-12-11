@@ -1,0 +1,18 @@
+From: Weekly Digest <newsletter@example-news.com>
+To: saurav@example.com
+Subject: Your weekly tech digest - December 2026
+Message-ID: <digest-20261211@example-news.com>
+Date: Fri, 11 Dec 2026 09:00:00 +0530
+Authentication-Results: mx.example.com; spf=pass smtp.mailfrom=example-news.com; dkim=pass header.d=example-news.com; dmarc=pass
+Received: from mail.example-news.com (192.0.2.10) by mx.example.com
+Content-Type: text/plain; charset="utf-8"
+
+Hello,
+
+Here is your weekly digest of technology news. This week we cover
+open-source releases, cloud security updates, and a guide to KQL queries.
+
+Read more on our website: https://example-news.com/digest/december-2026
+
+Thanks,
+The Digest Team

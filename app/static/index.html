@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PhishGuard AI — Email Threat Investigation</title>
+<style>
+:root{--bg:#0f172a;--card:#1e293b;--text:#e2e8f0;--muted:#94a3b8;--accent:#38bdf8;--danger:#f87171;--warn:#fbbf24;--ok:#4ade80}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--text);line-height:1.5}
+header,main{max-width:900px;margin:0 auto;padding:20px}
+h1{font-size:1.6rem;margin:.2em 0}h2{font-size:1.2rem}
+.card{background:var(--card);border-radius:12px;padding:18px;margin:14px 0}
+.muted{color:var(--muted);font-size:.92rem}
+.tabs{display:flex;gap:8px;margin:10px 0}
+.tabs button{background:#334155;color:var(--text);border:0;padding:8px 14px;border-radius:8px;cursor:pointer}
+.tabs button.active{background:var(--accent);color:#082f49;font-weight:600}
+textarea,input[type=text]{width:100%;background:#0f172a;color:var(--text);border:1px solid #475569;border-radius:8px;padding:10px;font-family:inherit}
+textarea{min-height:180px}label{display:block;margin:10px 0 4px;font-weight:600}
+button.primary{background:var(--accent);color:#082f49;border:0;padding:10px 20px;border-radius:8px;font-weight:700;cursor:pointer}
+.verdict{font-size:1.4rem;font-weight:800;padding:10px 14px;border-radius:10px;display:inline-block}
+.v-low{background:#14532d;color:var(--ok)}.v-susp{background:#78350f;color:var(--warn)}
+.v-high,.v-likely{background:#7f1d1d;color:var(--danger)}.v-insuf{background:#334155;color:var(--muted)}
+.finding{border-left:4px solid #475569;padding:8px 12px;margin:8px 0;background:#0f172a;border-radius:0 8px 8px 0}
+.finding.high,.finding.critical{border-color:var(--danger)}
+.finding.medium{border-color:var(--warn)}
+code{background:#0f172a;padding:2px 6px;border-radius:4px;word-break:break-all}
+.hidden{display:none}
+a{color:var(--accent)}
+</style>
+</head>
+<body>
+<header>
+<h1>🛡️ PhishGuard AI</h1>
+<p class="muted">Explainable email threat investigation. Paste an email, raw source, or upload an EML file.
+Deterministic checks only — <strong>AI is off</strong> in this MVP. We never visit links in your email and never run attachments.
+Reports are private (random ID) and expire after 24 hours.</p>
+</header>
+<main>
+<section class="card">
+<div class="tabs" role="tablist">
+<button id="tab-body" class="active" onclick="showTab('body')">Paste body</button>
+<button id="tab-raw" onclick="showTab('raw')">Raw source</button>
+<button id="tab-eml" onclick="showTab('eml')">Upload EML</button>
+</div>
+<div id="pane-body">
+<label for="subject">Subject (optional)</label><input type="text" id="subject" placeholder="e.g. Urgent: verify your account">
+<label for="sender">Sender (optional)</label><input type="text" id="sender" placeholder="e.g. support@example.com">
+<label for="body">Email body</label><textarea id="body" placeholder="Paste the email text here…"></textarea>
+</div>
+<div id="pane-raw" class="hidden">
+<label for="raw">Raw email source (headers + body)</label><textarea id="raw" placeholder="Paste the full raw source here…"></textarea>
+</div>
+<div id="pane-eml" class="hidden">
+<label for="emlfile">EML file (max 5 MB)</label><input type="file" id="emlfile" accept=".eml,.txt,message/rfc822">
+</div>
+<label><input type="checkbox" id="consent"> Check URL/attachment reputation with free providers (URLhaus, ThreatFox). Off by default; a provider failure shows as "unavailable", never "clean".</label>
+<p><button class="primary" onclick="scan()">Scan email</button> <span id="status" class="muted"></span></p>
+</section>
+<section id="result" class="card hidden"></section>
+<section class="card">
+<h2>What this checks</h2>
+<ul>
+<li><strong>Headers &amp; auth:</strong> From / Reply-To / Return-Path mismatches, reported SPF/DKIM/DMARC — never claimed as verified when it can't be.</li>
+<li><strong>URLs &amp; domains:</strong> misleading link text, shorteners, suspicious TLDs, IP-literal and punycode domains.</li>
+<li><strong>Attachments:</strong> SHA-256, risky types, extension/content mismatch, double extensions.</li>
+<li><strong>Social engineering:</strong> urgency, credential/OTP requests, payment diversion, impersonation, invoice/job/BEC patterns.</li>
+<li><strong>Scoring:</strong> auth 20 · malicious URL 25 · impersonation 15 · social engineering 15 · attachment 15 · domain 10 (spec §8).</li>
+</ul>
+<p class="muted">Not in this MVP: Gmail extension, AI analysis, accounts, Telegram, VirusTotal (needs a key). A low score never guarantees safety.</p>
+</section>
+</main>
+<script>
+let tab='body';
+function showTab(t){tab=t;for(const x of ['body','raw','eml']){document.getElementById('tab-'+x).classList.toggle('active',x===t);document.getElementById('pane-'+x).classList.toggle('hidden',x!==t);}}
+function esc(s){return String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+async function scan(){
+  const st=document.getElementById('status');st.textContent='Scanning…';
+  const consent=document.getElementById('consent').checked;
+  let res;
+  try{
+    if(tab==='eml'){
+      const f=document.getElementById('emlfile').files[0];
+      if(!f){st.textContent='Choose an EML file first.';return;}
+      const fd=new FormData();fd.append('file',f);fd.append('consent_reputation',consent);
+      res=await fetch('/api/v1/scans',{method:'POST',body:fd});
+    }else{
+      const content=tab==='body'?document.getElementById('body').value:document.getElementById('raw').value;
+      if(!content.trim()){st.textContent='Paste something first.';return;}
+      res=await fetch('/api/v1/scans',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({input_type:tab,content,subject:document.getElementById('subject').value,sender:document.getElementById('sender').value,consent_reputation:consent,consent_ai:false})});
+    }
+    if(!res.ok){st.textContent='Error: '+(await res.text()).slice(0,200);return;}
+    const r=await res.json();showResult(r);st.textContent='';
+  }catch(e){st.textContent='Network error: '+e.message;}
+}
+function vclass(v){return {'Low observed risk':'v-low','Suspicious':'v-susp','High risk':'v-high','Likely phishing':'v-likely','Insufficient evidence':'v-insuf'}[v]||'v-insuf';}
+function showResult(r){
+  const el=document.getElementById('result');el.classList.remove('hidden');
+  const groups={};for(const f of r.findings){(groups[f.category]=groups[f.category]||[]).push(f);}
+  el.innerHTML=`<h2>Result</h2>
+  <p><span class="verdict ${vclass(r.verdict)}">${esc(r.verdict)}</span></p>
+  <p><strong>Risk points:</strong> ${r.risk_points} / 100 &nbsp;·&nbsp; <strong>Coverage:</strong> ${r.coverage_percent}% &nbsp;·&nbsp; Scan ID: <code>${esc(r.scan_id)}</code></p>
+  <p>${esc(r.summary)}</p>
+  <h3>Findings by module</h3>
+  ${Object.entries(groups).map(([cat,fs])=>`<h4>${esc(cat)} (${fs.reduce((a,f)=>a+f.points,0)} pts)</h4>`+fs.map(f=>`<div class="finding ${esc(f.severity)}"><strong>[${esc(f.rule_id)}] ${esc(f.title)}</strong> — ${esc(f.severity)}, ${esc(f.status)}, +${f.points} pts<br>${esc(f.explanation)}${f.evidence?`<br><span class="muted">Evidence: ${esc(f.evidence)}</span>`:''}${f.mitre?`<br><span class="muted">MITRE: ${esc(f.mitre)}</span>`:''}</div>`).join('')).join('')||'<p>No findings.</p>'}
+  <h3>Indicators (defanged, inert — do not click)</h3>
+  <ul>${r.iocs.map(i=>`<li>${esc(i.type)}: <code>${esc(i.defanged)}</code></li>`).join('')||'<li>None found.</li>'}</ul>
+  <h3>Attachments</h3>
+  <ul>${r.attachments.map(a=>`<li>${esc(a.filename||'(unnamed)')} — ${a.size_bytes} bytes, SHA-256 <code>${esc(a.sha256)}</code></li>`).join('')||'<li>None.</li>'}</ul>
+  <h3>Reputation providers</h3>
+  <ul>${(r.provider_results||[]).map(p=>`<li><strong>${esc(p.provider)}</strong>: ${esc(p.status)} — ${esc(p.detail)}</li>`).join('')}</ul>
+  <h3>Recommendations</h3><ul>${r.recommendations.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>
+  <h3>Limitations</h3><ul>${r.limitations.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>
+  <p><a href="/api/v1/scans/${esc(r.scan_id)}/report" download>Download JSON report</a> · <a href="/api/v1/scans/${esc(r.scan_id)}/report.pdf" download>Download PDF report</a> · <button onclick="delScan('${esc(r.scan_id)}')">Delete this scan</button></p>`;
+}
+async function delScan(id){await fetch('/api/v1/scans/'+id,{method:'DELETE'});document.getElementById('result').innerHTML='<p>Scan deleted.</p>';}
+</script>
+</body>
+</html>

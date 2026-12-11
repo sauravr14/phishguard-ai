@@ -1,0 +1,28 @@
+From: Accounts Payable <billing@invoices-pay.top>
+To: finance@example.com
+Subject: Overdue invoice - update payment details immediately
+Message-ID: <inv-991@invoices-pay.top>
+Date: Fri, 11 Dec 2026 09:00:00 +0530
+Content-Type: multipart/mixed; boundary="BOUNDARY"
+
+--BOUNDARY
+Content-Type: text/plain; charset="utf-8"
+
+Hello,
+
+Your invoice is overdue. Please update your bank details and make the
+payment immediately via wire transfer to the new account. The invoice is
+attached. Act now, this is urgent.
+
+Regards,
+Accounts Team
+
+--BOUNDARY
+Content-Type: application/octet-stream; name="invoice.exe"
+Content-Disposition: attachment; filename="invoice.pdf.exe"
+Content-Transfer-Encoding: base64
+
+TVqQAAMAAAAEAAAA//8AALgAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+AAAAAAEAABAAEAAA==
+
+--BOUNDARY--

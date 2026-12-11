@@ -1,0 +1,15 @@
+services:
+  phishguard:
+    build: .
+    container_name: phishguard-ai
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - phishguard-data:/data
+    environment:
+      PHISHGUARD_DB: /data/phishguard.db
+      MAX_UPLOAD_BYTES: "5242880"
+
+volumes:
+  phishguard-data:
