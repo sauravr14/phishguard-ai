@@ -1,5 +1,6 @@
 {
   "rewrites": [
-    { "source": "/api/:path*", "destination": "https://earliest-lottery-their-considered.trycloudflare.com/api/:path*" }
+    { "source": "/api/:path*", "destination": "https://mechanism-openings-constraint-trademarks.trycloudflare.com/api/:path*" },
+    { "source": "/healthz", "destination": "https://mechanism-openings-constraint-trademarks.trycloudflare.com/healthz" }
   ]
 }
