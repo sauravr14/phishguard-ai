@@ -1,2 +1,2 @@
 Live demo (Vercel): https://phishguard-ai-virid-omega.vercel.app/
-Backend (GCP VPS, Cloudflare tunnel): https://casino-barn-describes-hash.trycloudflare.com
+Backend (GCP VPS, Cloudflare tunnel): https://8294503e38e11fc5-34-10-186-106.serveousercontent.com
