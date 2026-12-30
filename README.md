@@ -3,7 +3,7 @@
 ## 🔗 Live links
 
 - **Try it now (live demo): https://phishguard-ai-virid-omega.vercel.app/** — Vercel frontend, backed by the GCP backend below. Paste an email body, raw source, or upload an EML file and get a verdict with evidence.
-- **Backend API (GCP VPS, Cloudflare tunnel): https://casino-barn-describes-hash.trycloudflare.com** — `…/healthz` returns `{"status":"ok","rule_version":"1.2.0","ai_configured":true}`. Note the tunnel URL changes when the tunnel restarts — see `PUBLIC_URL.txt` for the current one.
+- **Backend API (GCP VPS, SSH tunnel — temporary URL, changes on restart): https://8294503e38e11fc5-34-10-186-106.serveousercontent.com** — `…/healthz` returns `{"status":"ok","rule_version":"1.2.0","ai_configured":true}`. Note the tunnel URL changes when the tunnel restarts — see `PUBLIC_URL.txt` for the current one.
 - **GitHub:** https://github.com/sauravr14/phishguard-ai
 
 ## What it does
