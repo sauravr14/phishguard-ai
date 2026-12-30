@@ -1,6 +1,6 @@
 {
   "rewrites": [
-    { "source": "/api/:path*", "destination": "https://mechanism-openings-constraint-trademarks.trycloudflare.com/api/:path*" },
-    { "source": "/healthz", "destination": "https://mechanism-openings-constraint-trademarks.trycloudflare.com/healthz" }
+    { "source": "/api/:path*", "destination": "https://casino-barn-describes-hash.trycloudflare.com/api/:path*" },
+    { "source": "/healthz", "destination": "https://casino-barn-describes-hash.trycloudflare.com/healthz" }
   ]
 }
