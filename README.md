@@ -3,7 +3,7 @@
 ## 🔗 Live links
 
 - **Try it now (live demo): https://phishguard-ai-virid-omega.vercel.app/** — Vercel frontend, backed by the GCP backend below. Paste an email body, raw source, or upload an EML file and get a verdict with evidence.
-- **Backend API (GCP VPS, Cloudflare tunnel): https://mechanism-openings-constraint-trademarks.trycloudflare.com** — `…/healthz` returns `{"status":"ok","rule_version":"1.2.0","ai_configured":true}`. Note the tunnel URL changes when the tunnel restarts — see `PUBLIC_URL.txt` for the current one.
+- **Backend API (GCP VPS, Cloudflare tunnel): https://casino-barn-describes-hash.trycloudflare.com** — `…/healthz` returns `{"status":"ok","rule_version":"1.2.0","ai_configured":true}`. Note the tunnel URL changes when the tunnel restarts — see `PUBLIC_URL.txt` for the current one.
 - **GitHub:** https://github.com/sauravr14/phishguard-ai
 
 ## What it does
@@ -21,6 +21,70 @@ human and explains its reasoning with exact quoted lines.
 **Status:** v1.2.0 built and tested 2026-12-11 (53 tests passed);
 deployed on GCP VPS (Docker Compose + Cloudflare quick tunnel).
 Public URL in `PUBLIC_URL.txt`.
+
+## Why I built it (STAR)
+
+- **Situation:** In security investigations, phishing triage is slow and
+  inconsistent when an analyst checks sender, headers, links and
+  attachments manually, one mail at a time — and clicking a link to
+  "check" it is exactly what must never happen.
+- **Task:** Build a safe, explainable tool that gives a first verdict on a
+  suspicious email in seconds, with evidence an L1 analyst can put in a
+  ticket, without visiting links or executing attachments.
+- **Action:** I built deterministic checks first (headers/auth as reported,
+  URL/domain lookalike and typosquat detection, attachment hash/type,
+  social-engineering patterns), then opt-in threat-intel enrichment
+  (URLhaus, ThreatFox, RDAP domain age), then opt-in AI as a second
+  opinion on redacted excerpts only. Every finding carries evidence,
+  coverage and limitations; a provider failure shows `unavailable`,
+  never `clean`. Raw email content is never stored.
+- **Result:** v1.2.0 live on Vercel + GCP (Docker), 53 automated tests
+  passing, preliminary verdict in well under a second with the full
+  report compiling behind it, JSON/PDF incident-report export, and
+  honest limits documented below instead of accuracy claims.
+
+## Challenges and what I learned
+
+1. **Scoring was too lenient.** The first weights scored a clear
+   credential-phishing mail as Low risk (15 points). I retuned module
+   weights and verdict bands, added a documented high-risk override,
+   and locked the behaviour in with fixture tests (the same mail now
+   scores High; a legit newsletter still scores Low).
+2. **Real mail breaks naive pattern matching.** Lines wrap mid-phrase
+   ("sign in\nto join"), so space-joined patterns silently missed.
+   Fix: whitespace normalisation before content matching.
+3. **Free AI models are unreliable.** They rate-limit (429), rotate
+   slugs and time out. Design answer: AI is opt-in, can only add up to
+   +10 points, can never override a rule finding, its evidence quotes
+   are verified verbatim against the source, and any failure degrades
+   to a complete rules-only report.
+4. **Enrichment must never fake safety.** URLhaus/ThreatFox/RDAP
+   failures return `unavailable`, not `clean` — "not listed" is not
+   proof of safety, and the UI says so.
+5. **Slow lookups hurt triage.** RDAP/AI can take seconds, so the API
+   returns a preliminary rules-only verdict immediately and upgrades
+   the stored report in the background; the frontend polls and reveals
+   sections progressively. A scan is never stuck on preliminary.
+6. **Privacy by design.** Only the derived report is stored (random ID,
+   24h expiry, delete endpoint); attachments are hashed, never executed
+   or uploaded; AI sees redacted/minimized excerpts only.
+7. **Deployment reality.** The Cloudflare quick-tunnel URL changes on
+   restart, which breaks the Vercel rewrite until it is re-pointed.
+   Next step is a named tunnel / fixed domain so the demo URL is stable.
+
+## Roadmap: Gmail extension (next slice)
+
+The planned Chrome extension brings the verdict into the mailbox:
+when a user opens a suspicious email in Gmail, the extension reads the
+opened mail (sender, reply-to, links, attachment names — never clicking
+anything), sends it to the PhishGuard API with the user's consent, and
+shows an instant badge in the mail view: **Low / Suspicious / High**,
+with the top evidence lines and a link to the full report. Design
+constraints carried over from the web app: scan only the mail the user
+opened, no bulk mailbox reading, raw content not stored, failure shows
+"could not check" — never "safe". Later slices: accounts/private
+history, SIEM integration (send verdict + IOCs to Sentinel/Splunk),
+and labelled-data evaluation before any accuracy claim.
 
 ## How to run it
 
