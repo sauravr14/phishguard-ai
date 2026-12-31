@@ -1,6 +1,16 @@
 {
   "rewrites": [
-    { "source": "/api/:path*", "destination": "https://8294503e38e11fc5-34-10-186-106.serveousercontent.com/api/:path*" },
-    { "source": "/healthz", "destination": "https://8294503e38e11fc5-34-10-186-106.serveousercontent.com/healthz" }
+    {
+      "source": "/api/healthz",
+      "destination": "https://fyvmul-ip-34-10-186-106-free.tunnelmole.net/healthz"
+    },
+    {
+      "source": "/api/:path*",
+      "destination": "https://fyvmul-ip-34-10-186-106-free.tunnelmole.net/api/:path*"
+    },
+    {
+      "source": "/healthz",
+      "destination": "https://fyvmul-ip-34-10-186-106-free.tunnelmole.net/healthz"
+    }
   ]
 }
