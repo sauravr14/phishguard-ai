@@ -1,16 +1,7 @@
 {
   "rewrites": [
-    {
-      "source": "/api/healthz",
-      "destination": "https://fyvmul-ip-34-10-186-106-free.tunnelmole.net/healthz"
-    },
-    {
-      "source": "/api/:path*",
-      "destination": "https://fyvmul-ip-34-10-186-106-free.tunnelmole.net/api/:path*"
-    },
-    {
-      "source": "/healthz",
-      "destination": "https://fyvmul-ip-34-10-186-106-free.tunnelmole.net/healthz"
-    }
+    { "source": "/api/healthz", "destination": "https://vxdupj-ip-34-10-186-106-free.tunnelmole.net/healthz" },
+    { "source": "/api/:path*", "destination": "https://vxdupj-ip-34-10-186-106-free.tunnelmole.net/api/:path*" },
+    { "source": "/healthz", "destination": "https://vxdupj-ip-34-10-186-106-free.tunnelmole.net/healthz" }
   ]
 }
